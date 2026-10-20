@@ -1,6 +1,6 @@
 # fd9 · Duel
 
-A bare-bones Yu-Gi-Oh-style card duel in Go ([Ebitengine](https://ebitengine.org)). You play both sides.
+A bare-bones card duel in Go ([Ebitengine](https://ebitengine.org)) where both players move at the same time. You play both sides on one screen, passing it between plans.
 
     go run .
 
@@ -11,14 +11,16 @@ A bare-bones Yu-Gi-Oh-style card duel in Go ([Ebitengine](https://ebitengine.org
 
 Each side has three rows of 5 slots: **units** (fight), **buildings** (stay out with an ongoing effect), and **spells** (spells and set traps).
 
-- 8000 LP, 32-card deck, 5-card opening hand. Player 1 skips the first draw and has no battle on turn 1. Hand limit 6.
-- Turn: draw → Main 1 → Battle → Main 2 → next player.
-- Once per turn, summon (face-up attack) or set (face-down defense) one unit. Level 5-6 needs 1 tribute, 7+ needs 2.
-- Buildings go straight into a building slot (any number per turn).
-- Spells can be cast from hand or set and cast later. Traps are set, and from the next turn on they can answer an opponent's attack.
-- Battle works like Yu-Gi-Oh: ATK vs ATK destroys the weaker one and its controller takes the difference; ATK vs DEF destroys the defender only if ATK is higher, and the attacker's controller takes the difference if it's lower.
-- You lose at 0 LP or when you have to draw from an empty deck.
+- No life points: each player starts with a **Headquarters** (8000 HP) in the middle building slot. It takes all damage dealt to you, can be repaired up to 8000, and can't be destroyed by card effects.
+- 32-card deck. Hands work like Balatro: every turn your leftover hand goes to the graveyard and you draw a **fresh 5 cards**. When your deck runs out, your graveyard (played and destroyed cards included) is shuffled back in as a new deck.
+- A turn has two phases:
+  1. **Plan.** Player 1 plans in secret, then passes the screen to Player 2, who does the same. You get **2 actions**; playing a card from your hand costs its **Cost** in actions (summon or set a unit, build, cast, or set a spell/trap). Free: casting a spell you set on an earlier turn, changing a unit's position, flip summoning, and **declaring attacks**. Only units that were on the field before this turn can attack or change position, and a unit can't do both.
+  2. **Battle.** Both plans are revealed: new cards land, positions change, then cast spells resolve (whose go first alternates each turn). Then each player with a ready trap sees the attacks coming at them and may activate traps. Finally **every attack resolves at the same time**, so two units can take each other out.
+- Attacks target an enemy unit that was on the field before this turn, or the enemy Headquarters if they had no units. An attack on the Headquarters is **blocked** if the defender has any unit by the time it resolves, so a freshly summoned unit stops it. An attack on a unit that's gone by then does nothing.
+- Combat: ATK vs ATK destroys the weaker one and its controller's Headquarters takes the difference; ATK vs DEF destroys the defender only if ATK is higher, and the attacker's Headquarters takes the difference if it's lower.
+- Traps set before this turn can be activated by their owner when attacked. Spike Pit destroys one attacker; Smoke Screen cancels all of the opponent's attacks this turn.
+- You lose when your Headquarters falls. If both fall at once, it's a draw.
 
 ## Controls
 
-Click a card in the active player's hand or on their field, then use the buttons on the right. Space = next phase, Esc = cancel.
+Click a card in your hand or on your field, then use the buttons on the right. To attack, select a unit, press Attack, then click the target. Space = ready / done, Esc = cancel. Between plans the board is hidden: hand over the screen and click to continue.

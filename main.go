@@ -1,5 +1,6 @@
-// fd9: a bare-bones Yu-Gi-Oh-style duel. You play both sides. The rules live in package duel;
-// this file only draws the board and turns clicks into duel calls.
+// fd9: a bare-bones card duel where both players plan at the same time. You play both sides,
+// passing the screen between plans. The rules live in package duel; this file only draws the board
+// and turns clicks into duel calls.
 package main
 
 import (
@@ -122,7 +123,6 @@ type mode int
 
 const (
 	modeIdle mode = iota
-	modeTribute
 	modeAttack
 )
 
@@ -133,22 +133,32 @@ type button struct {
 }
 
 type Game struct {
-	d        *duel.Duel
-	sel      *spot
-	mode     mode
-	tributes []int
-	tribSet  bool // the pending tribute summon is a set
-	msg      string
-	hover    *spot
-	buttons  []button
+	d       *duel.Duel
+	sel     *spot
+	mode    mode
+	msg     string
+	hover   *spot
+	buttons []button
+	// curtain hides the board until the player whose turn it is to act takes over the screen
+	curtain bool
+	seen    int // the player the screen was last handed to
 }
 
 func newGame() *Game {
-	return &Game{d: duel.New(duel.StarterDeck(), duel.StarterDeck(), rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))}
+	d := duel.New(duel.StarterDeck(), duel.StarterDeck(), rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+	return &Game{d: d, curtain: true}
+}
+
+// viewer is the player acting now: the planner, or the player choosing traps.
+func (g *Game) viewer() int {
+	if g.d.Phase == duel.Battle {
+		return g.d.Responder
+	}
+	return g.d.Planner
 }
 
 func (g *Game) reset() {
-	g.sel, g.mode, g.tributes = nil, modeIdle, nil
+	g.sel, g.mode = nil, modeIdle
 }
 
 // act reports an engine error, or clears the selection after a successful action.
@@ -169,10 +179,38 @@ func (g *Game) card(s spot) *duel.CardDef {
 	case rowSpells:
 		return p.Spells[s.idx].Card
 	case rowBuildings:
-		return p.Buildings[s.idx]
+		return p.Buildings[s.idx].Card
 	}
 	return p.Units[s.idx].Card
 }
+
+// arrived is the turn the field card at s came into play.
+func (g *Game) arrived(s spot) int {
+	p := g.d.P[s.player]
+	switch s.row {
+	case rowSpells:
+		return p.Spells[s.idx].Turn
+	case rowBuildings:
+		return p.Buildings[s.idx].Turn
+	}
+	return p.Units[s.idx].Turn
+}
+
+// shown reports whether the viewer can see the card at s at all: the opponent's hand and this
+// turn's plays stay hidden until the reveal.
+func (g *Game) shown(s spot) bool {
+	if s.player == g.viewer() {
+		return true
+	}
+	return s.row != rowHand && (g.d.Phase != duel.Plan || g.arrived(s) < g.d.Turn)
+}
+
+func (g *Game) faceDown(s spot) bool {
+	return s.row == rowSpells || (s.row == rowUnits && g.d.P[s.player].Units[s.idx].Pos == duel.FaceDownDefense)
+}
+
+// known reports whether the viewer may read the card at s.
+func (g *Game) known(s spot) bool { return s.player == g.viewer() || !g.faceDown(s) }
 
 func handStep(n int) float32 {
 	if n <= 1 {
@@ -181,11 +219,15 @@ func handStep(n int) float32 {
 	return min(cardW+8, float32(sideX+250-boardX-cardW)/float32(n-1))
 }
 
+func (g *Game) handRect(p, i int) rect {
+	return rect{boardX + float32(i)*handStep(len(g.d.P[p].Hand)), rowY(p, rowHand), cardW, cardH}
+}
+
 // cardRect is where the card at s is drawn. Defense-position units lie sideways.
 func (g *Game) cardRect(s spot) rect {
 	y := rowY(s.player, s.row)
 	if s.row == rowHand {
-		return rect{boardX + float32(s.idx)*handStep(len(g.d.P[s.player].Hand)), y, cardW, cardH}
+		return g.handRect(s.player, s.idx)
 	}
 	x := boardX + float32(s.idx)*pitch
 	if s.row == rowUnits && g.d.P[s.player].Units[s.idx].Pos != duel.FaceUpAttack {
@@ -194,7 +236,7 @@ func (g *Game) cardRect(s spot) rect {
 	return rect{x + (pitch-4-cardW)/2, y, cardW, cardH}
 }
 
-// spots lists every card, bottom-most first.
+// spots lists every card the viewer can see, bottom-most first.
 func (g *Game) spots() []spot {
 	var ss []spot
 	for p := range 2 {
@@ -214,7 +256,13 @@ func (g *Game) spots() []spot {
 			}
 		}
 	}
-	return ss
+	shown := ss[:0]
+	for _, s := range ss {
+		if g.shown(s) {
+			shown = append(shown, s)
+		}
+	}
+	return shown
 }
 
 func (g *Game) hit(x, y int) *spot {
@@ -238,38 +286,39 @@ func (g *Game) makeButtons() {
 		add("New duel", func() { *g = *newGame() })
 		return
 	}
-	if d.Pending != nil {
-		def := 1 - d.Active
-		for _, z := range d.TrapsReady(def) {
-			add("Activate "+d.P[def].Spells[z].Card.Name, func() { g.act(d.Respond(z)) })
-		}
-		add("Don't respond", func() { g.act(d.Respond(-1)) })
+	if g.curtain {
 		return
 	}
-	switch g.mode {
-	case modeTribute:
-		need := duel.Tributes(g.card(*g.sel))
-		add(fmt.Sprintf("Confirm tributes (%d/%d)", len(g.tributes), need), func() {
-			g.act(d.Summon(g.sel.idx, g.tributes, g.tribSet))
-		})
-		add("Cancel  [Esc]", g.reset)
-		return
-	case modeAttack:
-		if !d.HasUnits(1 - d.Active) {
-			add("Attack directly", func() { g.act(d.Attack(g.sel.idx, -1)) })
+	v := g.viewer()
+	if d.Phase == duel.Battle {
+		if s := g.sel; s != nil && s.row == rowSpells && contains(d.TrapsReady(v), s.idx) {
+			c := g.card(*s)
+			switch c.Effect {
+			case duel.DestroyAttacker:
+				for _, i := range d.Incoming(v) {
+					a := d.P[1-v].Attacks[i]
+					add(fmt.Sprintf("Destroy %s (zone %d)", d.P[1-v].Units[a.Attacker].Card.Name, a.Attacker+1), func() { g.act(d.Respond(s.idx, i)) })
+				}
+			default:
+				add("Activate "+c.Name, func() { g.act(d.Respond(s.idx, -1)) })
+			}
 		}
+		add("Done  [Space]", func() { g.act(d.EndResponse()) })
+		return
+	}
+	if g.mode == modeAttack {
+		add("Attack Headquarters", func() { g.act(d.DeclareAttack(g.sel.idx, -1)) })
 		add("Cancel  [Esc]", g.reset)
 		return
 	}
-	main := d.Phase != duel.Battle
 	if s := g.sel; s != nil {
 		c := g.card(*s)
-		switch {
-		case s.row == rowHand && main:
+		switch s.row {
+		case rowHand:
 			switch c.Kind {
 			case duel.Unit:
-				add("Summon", func() { g.summon(false) })
-				add("Set", func() { g.summon(true) })
+				add("Summon", func() { g.act(d.Summon(s.idx, false)) })
+				add("Set", func() { g.act(d.Summon(s.idx, true)) })
 			case duel.Building:
 				add("Build", func() { g.act(d.Build(s.idx)) })
 			case duel.Spell:
@@ -278,61 +327,57 @@ func (g *Game) makeButtons() {
 			case duel.Trap:
 				add("Set", func() { g.act(d.SetSpell(s.idx)) })
 			}
-		case s.row == rowUnits:
-			u := d.P[s.player].Units[s.idx]
-			switch {
-			case !main && u.Pos == duel.FaceUpAttack:
-				add("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit to attack." })
-			case main && u.Pos == duel.FaceDownDefense:
-				add("Flip summon", func() { g.act(d.FlipSummon(s.idx)) })
-			case main && u.Pos == duel.FaceUpAttack:
-				add("Switch to defense", func() { g.act(d.ChangePosition(s.idx)) })
-			case main:
-				add("Switch to attack", func() { g.act(d.ChangePosition(s.idx)) })
+		case rowUnits:
+			u := d.P[v].Units[s.idx]
+			if d.P[v].AttackFrom(s.idx) != nil {
+				add("Cancel attack", func() { g.act(d.CancelAttack(s.idx)) })
+				break
 			}
-		case s.row == rowSpells && main && c.Kind == duel.Spell:
-			add("Cast", func() { g.act(d.CastSetSpell(s.idx)) })
+			if u.Turn == d.Turn || u.Change {
+				break
+			}
+			switch u.Pos {
+			case duel.FaceUpAttack:
+				add("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit or the Headquarters to attack." })
+				add("Switch to defense", func() { g.act(d.ChangePosition(s.idx)) })
+			case duel.FaceUpDefense:
+				add("Switch to attack", func() { g.act(d.ChangePosition(s.idx)) })
+			case duel.FaceDownDefense:
+				add("Flip summon", func() { g.act(d.FlipSummon(s.idx)) })
+			}
+		case rowSpells:
+			if sp := d.P[v].Spells[s.idx]; c.Kind == duel.Spell && !sp.Cast && sp.Turn < d.Turn {
+				add("Cast", func() { g.act(d.CastSetSpell(s.idx)) })
+			}
 		}
 	}
-	label := "Next phase  [Space]"
-	if d.Phase == duel.Main2 {
-		label = "End turn  [Space]"
-	}
-	add(label, func() { g.reset(); g.act(d.NextPhase()) })
+	add("Ready  [Space]", func() { g.act(d.EndPlan()) })
 }
 
-func (g *Game) summon(set bool) {
-	c := g.card(*g.sel)
-	if duel.Tributes(c) == 0 {
-		g.act(g.d.Summon(g.sel.idx, nil, set))
-		return
+func contains(zs []int, z int) bool {
+	for _, x := range zs {
+		if x == z {
+			return true
+		}
 	}
-	g.mode, g.tributes, g.tribSet = modeTribute, nil, set
-	g.msg = fmt.Sprintf("Click %d of your units to tribute.", duel.Tributes(c))
+	return false
 }
 
 func (g *Game) clickBoard(s *spot) {
 	d := g.d
-	switch g.mode {
-	case modeTribute:
-		if s != nil && s.player == d.Active && s.row == rowUnits {
-			for i, z := range g.tributes {
-				if z == s.idx {
-					g.tributes = append(g.tributes[:i], g.tributes[i+1:]...)
-					return
-				}
-			}
-			g.tributes = append(g.tributes, s.idx)
-		}
-		return
-	case modeAttack:
-		if s != nil && s.player != d.Active && s.row == rowUnits {
-			g.act(d.Attack(g.sel.idx, s.idx))
+	v := g.viewer()
+	if g.mode == modeAttack {
+		switch {
+		case s == nil || s.player == v:
+		case s.row == rowUnits:
+			g.act(d.DeclareAttack(g.sel.idx, s.idx))
+		case s.row == rowBuildings && s.idx == duel.HQZone:
+			g.act(d.DeclareAttack(g.sel.idx, -1))
 		}
 		return
 	}
 	g.msg = ""
-	if s == nil || s.player != d.Active || d.Pending != nil {
+	if s == nil || s.player != v || (d.Phase == duel.Battle && s.row != rowSpells) {
 		g.sel = nil
 		return
 	}
@@ -340,16 +385,34 @@ func (g *Game) clickBoard(s *spot) {
 }
 
 func (g *Game) Update() error {
-	mx, my := ebiten.CursorPosition()
-	g.hover = g.hit(mx, my)
-	g.makeButtons()
-	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeySpace) && g.d.Winner < 0:
+	d := g.d
+	if d.Winner < 0 && g.viewer() != g.seen {
+		g.curtain, g.seen = true, g.viewer()
 		g.reset()
-		g.act(g.d.NextPhase())
+	}
+	mx, my := ebiten.CursorPosition()
+	g.hover = nil
+	if !g.curtain {
+		g.hover = g.hit(mx, my)
+	}
+	g.makeButtons()
+	space := inpututil.IsKeyJustPressed(ebiten.KeySpace)
+	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	switch {
+	case g.curtain && d.Winner < 0:
+		if space || click {
+			g.curtain = false
+		}
+	case space && d.Winner < 0:
+		g.reset()
+		if d.Phase == duel.Plan {
+			g.act(d.EndPlan())
+		} else {
+			g.act(d.EndResponse())
+		}
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
 		g.reset()
-	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+	case click:
 		clicked := false
 		for _, b := range g.buttons {
 			if b.r.has(mx, my) {
@@ -368,11 +431,12 @@ func (g *Game) Update() error {
 
 func (g *Game) Draw(screen *ebiten.Image) {
 	d := g.d
+	v := g.viewer()
 	screen.Fill(colBG)
 
 	// board
 	for p := range 2 {
-		if p == d.Active {
+		if p == v && d.Winner < 0 {
 			vector.FillRect(screen, 0, rowY(p, rowHand)-4, sideX+254, rowH, colActive, false)
 		}
 		for r := rowSpells; r <= rowUnits; r++ {
@@ -384,14 +448,25 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		}
 		drawText(screen, rowNames[rowHand], faceTiny, 8, rowY(p, rowHand)+cardH/2-6, colDim)
 		g.drawSide(screen, p)
+		if p != v {
+			for i := range d.P[p].Hand {
+				r := g.handRect(p, i)
+				drawBack(screen, r)
+			}
+		}
 	}
 	for _, s := range g.spots() {
 		g.drawCard(screen, s)
 	}
+	g.drawAttacks(screen)
 
 	// phase band
-	drawText(screen, fmt.Sprintf("Turn %d · %s", d.Turn, duel.Name(d.Active)), faceMid, boardX, bandY+8, colText)
-	for i, ph := range []duel.Phase{duel.Main1, duel.Battle, duel.Main2} {
+	status := fmt.Sprintf("Turn %d · %s plans", d.Turn, duel.Name(d.Planner))
+	if d.Phase == duel.Battle {
+		status = fmt.Sprintf("Turn %d · %s answers", d.Turn, duel.Name(d.Responder))
+	}
+	drawText(screen, status, faceMid, boardX, bandY+8, colText)
+	for i, ph := range []duel.Phase{duel.Plan, duel.Battle} {
 		r := rect{boardX + 250 + float32(i)*96, bandY + 4, 90, bandH - 8}
 		c := colZone
 		if ph == d.Phase {
@@ -400,17 +475,61 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		vector.FillRect(screen, r.x, r.y, r.w, r.h, c, false)
 		drawText(screen, ph.String(), faceSmall, r.x+10, r.y+6, colInk)
 	}
+	if d.Phase == duel.Plan {
+		drawText(screen, fmt.Sprintf("Actions %d/%d", d.Actions, duel.MaxActions), faceMid, boardX+250+2*96+12, bandY+8, colSelect)
+	}
+
+	if g.curtain && d.Winner < 0 {
+		vector.FillRect(screen, 0, 0, panelX-10, screenH, colBG, false)
+		what := "plan"
+		if d.Phase == duel.Battle {
+			what = "answer the attacks"
+		}
+		drawText(screen, fmt.Sprintf("Pass to %s to %s.", duel.Name(v), what), faceBig, boardX, screenH/2-30, colText)
+		drawText(screen, "Click or press Space when ready.", faceMid, boardX, screenH/2+4, colDim)
+	}
 
 	g.drawPanel(screen)
+}
+
+func drawBack(screen *ebiten.Image, r rect) {
+	vector.FillRect(screen, r.x, r.y, r.w, r.h, colBack, false)
+	vector.StrokeRect(screen, r.x+5, r.y+5, r.w-10, r.h-10, 2, color.RGBA{140, 95, 60, 255}, false)
+}
+
+// drawAttacks draws a line for each declared attack the viewer may see: their own while planning,
+// everyone's in battle.
+func (g *Game) drawAttacks(screen *ebiten.Image) {
+	d := g.d
+	for p := range 2 {
+		if d.Phase == duel.Plan && p != g.viewer() {
+			continue
+		}
+		for _, a := range d.P[p].Attacks {
+			if d.P[p].Units[a.Attacker] == nil {
+				continue
+			}
+			from := g.cardRect(spot{p, rowUnits, a.Attacker})
+			var to rect
+			switch {
+			case a.Target == -1 && d.P[1-p].Buildings[duel.HQZone] != nil:
+				to = g.cardRect(spot{1 - p, rowBuildings, duel.HQZone})
+			case a.Target >= 0 && d.P[1-p].Units[a.Target] != nil:
+				to = g.cardRect(spot{1 - p, rowUnits, a.Target})
+			default:
+				continue
+			}
+			vector.StrokeLine(screen, from.x+from.w/2, from.y+from.h/2, to.x+to.w/2, to.y+to.h/2, 3, colTarget, false)
+		}
+	}
 }
 
 func (g *Game) drawSide(screen *ebiten.Image, p int) {
 	pl := g.d.P[p]
 	y := rowY(p, rowUnits)
 	drawText(screen, duel.Name(p), faceMid, sideX, y+8, colText)
-	drawText(screen, fmt.Sprintf("LP %d", pl.LP), faceBig, sideX, y+32, colText)
 	y = rowY(p, rowBuildings)
-	drawText(screen, fmt.Sprintf("Deck %d", len(pl.Deck)), faceSmall, sideX, y+8, colDim)
+	drawText(screen, fmt.Sprintf("Deck %d · Hand %d", len(pl.Deck), len(pl.Hand)), faceSmall, sideX, y+8, colDim)
 	drawText(screen, fmt.Sprintf("Graveyard %d", len(pl.Grave)), faceSmall, sideX, y+28, colDim)
 	if n := len(pl.Grave); n > 0 {
 		drawText(screen, "top: "+pl.Grave[n-1].Name, faceSmall, sideX, y+48, colDim)
@@ -421,12 +540,11 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 	d := g.d
 	r := g.cardRect(s)
 	c := g.card(s)
-	faceDown := s.row == rowSpells || (s.row == rowUnits && d.P[s.player].Units[s.idx].Pos == duel.FaceDownDefense)
-	if faceDown {
-		vector.FillRect(screen, r.x, r.y, r.w, r.h, colBack, false)
-		vector.StrokeRect(screen, r.x+5, r.y+5, r.w-10, r.h-10, 2, color.RGBA{140, 95, 60, 255}, false)
-		// you play both sides, so set cards show a small hint of what they are
-		drawText(screen, c.Name, faceTiny, r.x+8, r.y+r.h-20, color.RGBA{200, 170, 140, 255})
+	if g.faceDown(s) {
+		drawBack(screen, r)
+		if g.known(s) {
+			drawText(screen, c.Name, faceTiny, r.x+8, r.y+r.h-20, color.RGBA{200, 170, 140, 255})
+		}
 	} else {
 		vector.FillRect(screen, r.x, r.y, r.w, r.h, kindColors[c.Kind], false)
 		for i, line := range wrap(c.Name, faceSmall, float64(r.w-8)) {
@@ -434,26 +552,44 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 				drawText(screen, line, faceSmall, r.x+4, r.y+3+float32(i)*13, colInk)
 			}
 		}
-		switch c.Kind {
-		case duel.Unit:
+		if c != duel.Headquarters {
+			drawText(screen, fmt.Sprintf("Cost %d", c.Cost), faceTiny, r.x+4, r.y+r.h-30, colInk)
+		}
+		switch {
+		case c.Kind == duel.Unit:
 			atk, def := c.ATK, c.DEF
 			if s.row == rowUnits {
 				atk, def = d.ATK(s.player, s.idx), d.DEF(s.player, s.idx)
 			}
-			drawText(screen, fmt.Sprintf("Lv%d", c.Level), faceTiny, r.x+4, r.y+r.h-30, colInk)
 			drawText(screen, fmt.Sprintf("%d/%d", atk, def), faceTiny, r.x+4, r.y+r.h-16, colInk)
+		case c == duel.Headquarters:
+			drawText(screen, fmt.Sprintf("HP %d", d.P[s.player].HQ), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		default:
 			drawText(screen, strings.ToUpper(c.Kind.String()), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		}
 	}
 
+	// the viewer's own plans for this turn
+	if d.Phase == duel.Plan && s.player == g.viewer() {
+		tag := ""
+		switch {
+		case s.row == rowUnits && d.P[s.player].Units[s.idx].Change:
+			tag = map[duel.Pos]string{duel.FaceUpAttack: "→ DEF", duel.FaceUpDefense: "→ ATK", duel.FaceDownDefense: "FLIP"}[d.P[s.player].Units[s.idx].Pos]
+		case s.row == rowSpells && d.P[s.player].Spells[s.idx].Cast:
+			tag = "CAST"
+		case s.row != rowHand && g.arrived(s) == d.Turn:
+			tag = "NEW"
+		}
+		if tag != "" {
+			vector.FillRect(screen, r.x, r.y-12, float32(text.Advance(tag, faceTiny))+6, 13, colSelect, false)
+			drawText(screen, tag, faceTiny, r.x+3, r.y-12, colInk)
+		}
+	}
+
 	hl := color.Color(nil)
+	v := g.viewer()
 	switch {
-	case g.mode == modeTribute && s.player == d.Active && s.row == rowUnits && contains(g.tributes, s.idx):
-		hl = colTarget
-	case g.mode == modeAttack && s.player != d.Active && s.row == rowUnits:
-		hl = colTarget
-	case d.Pending != nil && s.player == d.Active && s.row == rowUnits && s.idx == d.Pending.Attacker:
+	case g.mode == modeAttack && s.player != v && (s.row == rowUnits || c == duel.Headquarters):
 		hl = colTarget
 	case g.sel != nil && *g.sel == s:
 		hl = colSelect
@@ -463,15 +599,6 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 	if hl != nil {
 		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 3, hl, false)
 	}
-}
-
-func contains(zs []int, z int) bool {
-	for _, x := range zs {
-		if x == z {
-			return true
-		}
-	}
-	return false
 }
 
 func (g *Game) drawPanel(screen *ebiten.Image) {
@@ -484,14 +611,20 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 	if s == nil {
 		s = g.sel
 	}
-	if s != nil {
+	switch {
+	case s != nil && !g.known(*s):
+		drawText(screen, "Face-down card", faceBig, panelX, 12, colDim)
+	case s != nil:
 		c := g.card(*s)
 		y := float32(12)
 		drawText(screen, c.Name, faceBig, panelX, y, kindColors[c.Kind])
 		y += 30
 		info := c.Kind.String()
+		if c != duel.Headquarters {
+			info = fmt.Sprintf("%s · Cost %d", c.Kind, c.Cost)
+		}
 		if c.Kind == duel.Unit {
-			info = fmt.Sprintf("Unit · Level %d · ATK %d / DEF %d", c.Level, c.ATK, c.DEF)
+			info += fmt.Sprintf(" · ATK %d / DEF %d", c.ATK, c.DEF)
 			if s.row == rowUnits {
 				u := d.P[s.player].Units[s.idx]
 				pos := map[duel.Pos]string{duel.FaceUpAttack: "attack", duel.FaceUpDefense: "defense", duel.FaceDownDefense: "face-down defense"}[u.Pos]
@@ -500,6 +633,9 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 		if s.row == rowSpells {
 			info += " · set face-down"
+		}
+		if c == duel.Headquarters {
+			info += fmt.Sprintf(" · %d / %d HP", d.P[s.player].HQ, duel.StartHQ)
 		}
 		for _, line := range wrap(info, faceSmall, w) {
 			drawText(screen, line, faceSmall, panelX, y, colDim)
@@ -510,17 +646,21 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 			drawText(screen, line, faceMid, panelX, y, colText)
 			y += 20
 		}
-	} else {
+	default:
 		drawText(screen, "Hover a card to read it.", faceMid, panelX, 12, colDim)
 	}
 
 	// prompt / error
 	msg, col := g.msg, colError
 	switch {
+	case d.Winner == duel.Tie:
+		msg, col = "It's a draw!", colSelect
 	case d.Winner >= 0:
 		msg, col = duel.Name(d.Winner)+" wins!", colSelect
-	case d.Pending != nil:
-		msg, col = duel.Name(1-d.Active)+": respond to the attack?", colSelect
+	case g.curtain:
+		msg = ""
+	case d.Phase == duel.Battle && msg == "":
+		msg, col = "Click a set trap to activate it.", colSelect
 	case g.mode != modeIdle:
 		col = colSelect
 	}
