@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-// newTest returns a duel on turn 3 (Player 1 planning) with the given hands and empty fields.
+// newTest returns a duel planning turn 3 (Player 1 attacks first) with the given hands and empty
+// fields.
 func newTest(t *testing.T, hand0, hand1 []*CardDef) *Duel {
 	t.Helper()
 	d := New(StarterDeck(), StarterDeck(), rand.New(rand.NewPCG(1, 2)))
@@ -28,11 +29,17 @@ func place(d *Duel, p, zone int, c *CardDef, pos Pos) {
 	d.P[p].Units[zone] = &UnitSlot{Card: c, Pos: pos, Turn: 1}
 }
 
-// endPlans locks in both plans.
-func endPlans(t *testing.T, d *Duel) {
+// finishTurn ends the plan, and every attack turn and trap answer, without attacking.
+func finishTurn(t *testing.T, d *Duel) {
 	t.Helper()
 	must(t, d.EndPlan())
-	must(t, d.EndPlan())
+	for d.Phase == Battle && d.Winner < 0 {
+		if d.Responder >= 0 {
+			must(t, d.EndResponse())
+		} else {
+			must(t, d.EndAttacks())
+		}
+	}
 }
 
 func logged(d *Duel, s string) bool {
@@ -48,7 +55,7 @@ func TestNew(t *testing.T) {
 	d := New(StarterDeck(), StarterDeck(), rand.New(rand.NewPCG(1, 2)))
 	for p := range 2 {
 		pl := d.P[p]
-		if len(pl.Hand) != HandSize || len(pl.Deck) != 32-HandSize || pl.HQ != StartHQ || pl.Buildings[HQZone].Card != Headquarters {
+		if len(pl.Hand) != HandSize || len(pl.Deck) != 15-HandSize || pl.HQ != StartHQ || pl.Buildings[HQZone].Card != Headquarters {
 			t.Fatalf("player %d: hand %d deck %d HQ %d", p, len(pl.Hand), len(pl.Deck), pl.HQ)
 		}
 	}
@@ -56,124 +63,129 @@ func TestNew(t *testing.T) {
 
 func TestTurnFlow(t *testing.T) {
 	d := New(StarterDeck(), StarterDeck(), rand.New(rand.NewPCG(1, 2)))
-	must(t, d.EndPlan())
-	if d.Planner != 1 || d.Phase != Plan {
-		t.Fatalf("planner %d phase %v", d.Planner, d.Phase)
+	if d.Phase != Plan || d.First() != 0 {
+		t.Fatalf("phase %v first %d", d.Phase, d.First())
 	}
-	must(t, d.EndPlan())
-	if d.Turn != 2 || d.Phase != Plan || d.Planner != 0 || len(d.P[0].Hand) != HandSize || len(d.P[1].Hand) != HandSize {
-		t.Fatalf("turn %d phase %v planner %d hands %d %d", d.Turn, d.Phase, d.Planner, len(d.P[0].Hand), len(d.P[1].Hand))
+	must(t, d.EndPlan()) // nobody has a unit that can attack yet: straight to the next turn
+	if d.Turn != 2 || d.Phase != Plan || d.First() != 1 || len(d.P[0].Hand) != HandSize || len(d.P[1].Hand) != HandSize {
+		t.Fatalf("turn %d phase %v first %d hands %d %d", d.Turn, d.Phase, d.First(), len(d.P[0].Hand), len(d.P[1].Hand))
 	}
 }
 
-func TestPlansStayHiddenUntilReveal(t *testing.T) {
-	d := newTest(t, []*CardDef{GearRat}, []*CardDef{Barracks})
-	must(t, d.Summon(0, false))
-	must(t, d.EndPlan())
-	must(t, d.Build(0))
-	if logged(d, "Gear Rat") || logged(d, "Barracks") {
-		t.Fatalf("plan leaked into the log: %v", d.Log)
+func TestPlansTakeEffectAtReveal(t *testing.T) {
+	d := newTest(t, []*CardDef{Soldier}, []*CardDef{Barracks})
+	must(t, d.Summon(0, 0, false))
+	must(t, d.Build(1, 0))
+	if logged(d, "Soldier") || logged(d, "Barracks") {
+		t.Fatalf("plan logged before the reveal: %v", d.Log)
 	}
 	must(t, d.EndPlan())
-	if !logged(d, "summons Gear Rat") || !logged(d, "builds Barracks") {
+	if !logged(d, "summons Soldier") || !logged(d, "builds Barracks") {
 		t.Fatalf("log %v", d.Log)
 	}
 }
 
 func TestActions(t *testing.T) {
-	d := newTest(t, []*CardDef{VoidDragon, GearRat, IronSquire}, []*CardDef{VoidDragon})
-	must(t, d.Summon(1, false)) // Gear Rat: 1
-	if err := d.Summon(0, false); err == nil {
+	d := newTest(t, []*CardDef{Knight, Soldier, Soldier}, []*CardDef{Knight})
+	must(t, d.Summon(0, 1, false)) // Soldier: 1
+	if err := d.Summon(0, 0, false); err == nil {
 		t.Fatal("summoned a 2-cost unit with 1 action left")
 	}
-	must(t, d.Summon(1, true)) // Iron Squire: 1
-	if d.Actions != 0 || len(d.P[0].Hand) != 1 {
-		t.Fatalf("actions %d hand %v", d.Actions, d.P[0].Hand)
+	must(t, d.Summon(0, 1, true)) // Soldier: 1
+	if d.Actions[0] != 0 || len(d.P[0].Hand) != 1 {
+		t.Fatalf("actions %d hand %v", d.Actions[0], d.P[0].Hand)
 	}
-	must(t, d.EndPlan()) // Player 2 gets their own actions
-	must(t, d.Summon(0, false))
-	if d.P[1].Units[0].Card != VoidDragon || d.Actions != 0 {
-		t.Fatalf("units %v actions %d", d.P[1].Units, d.Actions)
+	must(t, d.Summon(1, 0, false)) // Player 2 has their own actions
+	if d.P[1].Units[0].Card != Knight || d.Actions[1] != 0 {
+		t.Fatalf("units %v actions %d", d.P[1].Units, d.Actions[1])
 	}
 }
 
 func TestNewUnitsCantAttack(t *testing.T) {
-	d := newTest(t, []*CardDef{StormLancer}, nil)
-	must(t, d.Summon(0, false))
-	if err := d.DeclareAttack(0, -1); err == nil {
+	d := newTest(t, []*CardDef{Soldier}, nil)
+	place(d, 0, 0, Knight, FaceUpAttack)
+	must(t, d.Summon(0, 0, false)) // lands in zone 1
+	must(t, d.EndPlan())
+	if d.Phase != Battle || d.Attacker != 0 {
+		t.Fatalf("phase %v attacker %d", d.Phase, d.Attacker)
+	}
+	if err := d.DeclareAttack(1, -1); err == nil {
 		t.Fatal("a unit attacked the turn it arrived")
+	}
+	must(t, d.DeclareAttack(0, -1))
+}
+
+func TestAttackTurnsAreInOrder(t *testing.T) {
+	d := newTest(t, nil, nil)
+	place(d, 0, 0, Knight, FaceUpAttack)  // 20
+	place(d, 1, 0, Soldier, FaceUpAttack) // 10
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0))
+	must(t, d.EndAttacks()) // the soldier falls before Player 2's attack turn
+	if d.P[1].Units[0] != nil || d.P[1].HQ != StartHQ-10 || d.P[0].HQ != StartHQ {
+		t.Fatalf("units %v HQ %d / %d", d.P[1].Units, d.P[0].HQ, d.P[1].HQ)
+	}
+	if !logged(d, "Player 2 has nothing to attack with") || d.Turn != 4 || d.Phase != Plan {
+		t.Fatalf("turn %d phase %v log %v", d.Turn, d.Phase, d.Log)
 	}
 }
 
-func TestBattleIsSimultaneous(t *testing.T) {
+func TestFirstAttackerAlternates(t *testing.T) {
 	d := newTest(t, nil, nil)
-	place(d, 0, 0, StormLancer, FaceUpAttack) // 1800
-	place(d, 0, 1, GearRat, FaceUpAttack)     // 800
-	place(d, 1, 0, EmberHound, FaceUpAttack)  // 1600
-	must(t, d.DeclareAttack(0, 0))
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 1, 0, Soldier, FaceUpAttack)
 	must(t, d.EndPlan())
-	must(t, d.DeclareAttack(0, 1)) // the hound still gets its attack in
+	if d.Attacker != 0 {
+		t.Fatalf("turn 3 attacker %d", d.Attacker)
+	}
+	must(t, d.EndAttacks())
+	if d.Attacker != 1 {
+		t.Fatalf("second attacker %d", d.Attacker)
+	}
+	must(t, d.EndAttacks())
 	must(t, d.EndPlan())
-	p0, p1 := d.P[0], d.P[1]
-	if p0.Units[1] != nil || p1.Units[0] != nil || p0.Units[0] == nil {
-		t.Fatalf("units %v / %v", p0.Units, p1.Units)
-	}
-	if p0.HQ != StartHQ-800 || p1.HQ != StartHQ-200 {
-		t.Fatalf("HQ %d / %d", p0.HQ, p1.HQ)
-	}
-	if d.Turn != 4 || d.Phase != Plan {
-		t.Fatalf("turn %d phase %v", d.Turn, d.Phase)
+	if d.Turn != 4 || d.Attacker != 1 {
+		t.Fatalf("turn %d attacker %d", d.Turn, d.Attacker)
 	}
 }
 
 func TestAttackIntoDefense(t *testing.T) {
 	d := newTest(t, nil, nil)
-	place(d, 0, 0, GearRat, FaceUpAttack)
-	place(d, 1, 0, MossGolem, FaceDownDefense)
-	must(t, d.DeclareAttack(0, 0)) // 800 into 2000 DEF: attacker's HQ takes 1200
-	endPlans(t, d)
-	if d.P[1].Units[0].Pos != FaceUpDefense || d.P[0].HQ != StartHQ-1200 {
-		t.Fatalf("golem %v HQ %d", d.P[1].Units[0].Pos, d.P[0].HQ)
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 1, 0, Knight, FaceDownDefense)
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0)) // 10 into 20 DEF: attacker's HQ takes 10
+	must(t, d.EndAttacks())
+	if d.P[1].Units[0].Pos != FaceUpDefense || d.P[0].HQ != StartHQ-10 {
+		t.Fatalf("knight %v HQ %d", d.P[1].Units[0].Pos, d.P[0].HQ)
 	}
 }
 
 func TestHQAttack(t *testing.T) {
-	d := newTest(t, nil, []*CardDef{GearRat})
-	place(d, 0, 0, StormLancer, FaceUpAttack)
-	d.P[1].HQ = 1000
-	must(t, d.DeclareAttack(0, -1))
+	d := newTest(t, nil, []*CardDef{Soldier})
+	place(d, 0, 0, Knight, FaceUpAttack)
+	must(t, d.Summon(1, 0, true)) // a new unit blocks it
 	must(t, d.EndPlan())
-	must(t, d.Summon(0, true)) // a new unit blocks it
-	must(t, d.EndPlan())
-	if d.P[1].HQ != 1000 || !logged(d, "blocked") {
-		t.Fatalf("HQ %d", d.P[1].HQ)
+	if err := d.DeclareAttack(0, -1); err == nil {
+		t.Fatal("attacked the Headquarters past a unit")
 	}
 
 	d = newTest(t, nil, nil)
-	place(d, 0, 0, StormLancer, FaceUpAttack)
-	d.P[1].HQ = 1000
+	place(d, 0, 0, Knight, FaceUpAttack)
+	d.P[1].HQ = 10
+	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, -1))
-	endPlans(t, d)
+	must(t, d.EndAttacks())
 	if d.P[1].HQ != 0 || d.Winner != 0 || d.P[1].Buildings[HQZone] != nil {
 		t.Fatalf("HQ %d winner %d", d.P[1].HQ, d.Winner)
 	}
 }
 
-func TestHQAttackNeedsNoUnits(t *testing.T) {
-	d := newTest(t, nil, nil)
-	place(d, 0, 0, StormLancer, FaceUpAttack)
-	place(d, 1, 0, GearRat, FaceUpAttack)
-	if err := d.DeclareAttack(0, -1); err == nil {
-		t.Fatal("attacked the Headquarters past a unit")
-	}
-}
-
 func TestTie(t *testing.T) {
 	d := newTest(t, []*CardDef{Fireball}, []*CardDef{Fireball})
-	d.P[0].HQ, d.P[1].HQ = 800, 800
-	must(t, d.CastSpell(0))
-	must(t, d.EndPlan())
-	must(t, d.CastSpell(0))
+	d.P[0].HQ, d.P[1].HQ = 8, 8
+	must(t, d.CastSpell(0, 0))
+	must(t, d.CastSpell(1, 0))
 	must(t, d.EndPlan())
 	if d.Winner != Tie {
 		t.Fatalf("winner %d", d.Winner)
@@ -182,26 +194,25 @@ func TestTie(t *testing.T) {
 
 func TestBuildings(t *testing.T) {
 	d := newTest(t, []*CardDef{Barracks, Shrine}, nil)
-	d.P[0].HQ = StartHQ - 1000
-	place(d, 0, 0, GearRat, FaceUpAttack)
-	must(t, d.Build(0))
-	must(t, d.Build(0))
-	if got := d.ATK(0, 0); got != 1000 {
-		t.Fatalf("ATK with Barracks = %d, want 1000", got)
+	d.P[0].HQ = StartHQ - 10
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	must(t, d.Build(0, 0))
+	must(t, d.Build(0, 0))
+	if got := d.ATK(0, 0); got != 12 {
+		t.Fatalf("ATK with Barracks = %d, want 12", got)
 	}
-	endPlans(t, d) // next turn: Shrine repairs
-	if d.P[0].HQ != StartHQ-700 {
-		t.Fatalf("HQ %d, want %d", d.P[0].HQ, StartHQ-700)
+	finishTurn(t, d) // next turn: Shrine repairs
+	if d.P[0].HQ != StartHQ-7 {
+		t.Fatalf("HQ %d, want %d", d.P[0].HQ, StartHQ-7)
 	}
 }
 
 func TestSpellsResolveAtReveal(t *testing.T) {
 	d := newTest(t, []*CardDef{Earthquake}, []*CardDef{Barracks, SecondWind})
 	d.P[1].Buildings[0] = &BuildingSlot{Card: Watchtower, Turn: 1}
-	must(t, d.CastSpell(0))
-	must(t, d.EndPlan())
-	must(t, d.Build(0))     // built this turn, but still in time to be hit
-	must(t, d.CastSpell(0)) // Second Wind at full HQ: no overheal
+	must(t, d.CastSpell(0, 0))
+	must(t, d.Build(1, 0))     // built this turn, but still in time to be hit
+	must(t, d.CastSpell(1, 0)) // Second Wind at full HQ: no overheal
 	must(t, d.EndPlan())
 	b := d.P[1].Buildings
 	if b[0] != nil || b[1] != nil || b[HQZone].Card != Headquarters || d.P[1].HQ != StartHQ {
@@ -214,10 +225,11 @@ func TestSpellsResolveAtReveal(t *testing.T) {
 
 func TestSpikePit(t *testing.T) {
 	d := newTest(t, nil, nil)
-	place(d, 0, 0, StormLancer, FaceUpAttack)
+	place(d, 0, 0, Knight, FaceUpAttack)
 	d.P[1].Spells[2] = &SpellSlot{Card: SpikePit, Turn: 2}
+	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, -1))
-	endPlans(t, d)
+	must(t, d.EndAttacks())
 	if d.Phase != Battle || d.Responder != 1 {
 		t.Fatalf("phase %v responder %d", d.Phase, d.Responder)
 	}
@@ -229,12 +241,13 @@ func TestSpikePit(t *testing.T) {
 
 func TestDeclineTrap(t *testing.T) {
 	d := newTest(t, nil, nil)
-	place(d, 0, 0, StormLancer, FaceUpAttack)
+	place(d, 0, 0, Knight, FaceUpAttack)
 	d.P[1].Spells[0] = &SpellSlot{Card: SmokeScreen, Turn: 2}
+	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, -1))
-	endPlans(t, d)
+	must(t, d.EndAttacks())
 	must(t, d.EndResponse())
-	if d.P[1].HQ != StartHQ-1800 || d.P[1].Spells[0] == nil {
+	if d.P[1].HQ != StartHQ-20 || d.P[1].Spells[0] == nil {
 		t.Fatalf("HQ %d trap %v", d.P[1].HQ, d.P[1].Spells[0])
 	}
 }
@@ -248,17 +261,17 @@ func TestTrapSetThisTurnCantRespond(t *testing.T) {
 }
 
 func TestFreshHandEveryTurn(t *testing.T) {
-	d := newTest(t, []*CardDef{GearRat, Insight}, []*CardDef{VoidDragon})
-	must(t, d.CastSpell(1))
-	endPlans(t, d)
+	d := newTest(t, []*CardDef{Soldier, Insight}, []*CardDef{Knight})
+	must(t, d.CastSpell(0, 1))
+	finishTurn(t, d)
 	if len(d.P[0].Hand) != HandSize+2 || len(d.P[1].Hand) != HandSize {
 		t.Fatalf("hands %d %d", len(d.P[0].Hand), len(d.P[1].Hand))
 	}
 	// leftovers went to the graveyard
-	if g := d.P[1].Grave; len(g) != 1 || g[0] != VoidDragon {
+	if g := d.P[1].Grave; len(g) != 1 || g[0] != Knight {
 		t.Fatalf("grave %v", g)
 	}
-	endPlans(t, d)
+	finishTurn(t, d)
 	if len(d.P[0].Hand) != HandSize {
 		t.Fatalf("Insight's bonus lasted: hand %d", len(d.P[0].Hand))
 	}
@@ -266,9 +279,9 @@ func TestFreshHandEveryTurn(t *testing.T) {
 
 func TestReshuffle(t *testing.T) {
 	d := newTest(t, nil, nil)
-	d.P[0].Deck = []*CardDef{GearRat, GearRat}
-	d.P[0].Grave = []*CardDef{IronSquire, IronSquire, IronSquire, IronSquire}
-	endPlans(t, d)
+	d.P[0].Deck = []*CardDef{Soldier, Soldier}
+	d.P[0].Grave = []*CardDef{Soldier, Soldier, Soldier, Soldier}
+	finishTurn(t, d)
 	if len(d.P[0].Hand) != HandSize || len(d.P[0].Deck) != 1 || len(d.P[0].Grave) != 0 || d.Winner != -1 {
 		t.Fatalf("hand %d deck %d grave %d winner %d", len(d.P[0].Hand), len(d.P[0].Deck), len(d.P[0].Grave), d.Winner)
 	}

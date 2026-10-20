@@ -22,8 +22,8 @@ const (
 
 	// spells: resolve once, then go to the graveyard
 	DrawNext2 // next turn, draw 2 extra cards
-	Heal1000
-	Burn800
+	Heal10
+	Burn8
 	DestroyOpponentUnits
 	DestroyAllUnits
 	DestroyOpponentBuildings
@@ -33,9 +33,9 @@ const (
 	NegateAttack
 
 	// buildings: apply while face-up in a building zone
-	UnitATK200
-	UnitDEF300
-	Regen300
+	UnitATK2
+	UnitDEF3
+	Regen3
 )
 
 type CardDef struct {
@@ -48,26 +48,18 @@ type CardDef struct {
 }
 
 var (
-	GearRat         = &CardDef{Name: "Gear Rat", Kind: Unit, Cost: 1, ATK: 800, DEF: 600, Text: "A clockwork rat that scurries through the walls."}
-	IronSquire      = &CardDef{Name: "Iron Squire", Kind: Unit, Cost: 1, ATK: 1200, DEF: 1400, Text: "Dreams of knighthood, polishes armor in the meantime."}
-	NightOwlScout   = &CardDef{Name: "Night Owl Scout", Kind: Unit, Cost: 1, ATK: 1300, DEF: 900, Text: "Sees everything, says nothing."}
-	EmberHound      = &CardDef{Name: "Ember Hound", Kind: Unit, Cost: 1, ATK: 1600, DEF: 1000, Text: "Leaves scorched pawprints."}
-	MossGolem       = &CardDef{Name: "Moss Golem", Kind: Unit, Cost: 1, ATK: 1000, DEF: 2000, Text: "Slow, patient, very hard to move."}
-	StormLancer     = &CardDef{Name: "Storm Lancer", Kind: Unit, Cost: 1, ATK: 1800, DEF: 1200, Text: "Charges with the thunder."}
-	CrimsonKnight   = &CardDef{Name: "Crimson Knight", Kind: Unit, Cost: 2, ATK: 2200, DEF: 1600, Text: "Wears its armor like a grudge."}
-	ThunderWyvern   = &CardDef{Name: "Thunder Wyvern", Kind: Unit, Cost: 2, ATK: 2400, DEF: 1800, Text: "Rides the storm front."}
-	AncientColossus = &CardDef{Name: "Ancient Colossus", Kind: Unit, Cost: 2, ATK: 2700, DEF: 2500, Text: "Older than the mountains it sleeps under."}
-	VoidDragon      = &CardDef{Name: "Void Dragon", Kind: Unit, Cost: 2, ATK: 3000, DEF: 2500, Text: "Where it flies, the stars go out."}
+	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 10, DEF: 10, Text: "Holds the line."}
+	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 20, DEF: 20, Text: "Breaks the line."}
 
-	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, Effect: UnitATK200, Text: "Your units gain 200 ATK."}
-	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, Effect: UnitDEF300, Text: "Your units gain 300 DEF."}
-	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, Effect: Regen300, Text: "At the start of your turn, repair your Headquarters by 300."}
+	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
+	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, Effect: UnitDEF3, Text: "Your units gain 3 DEF."}
+	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, Effect: Regen3, Text: "At the start of your turn, repair your Headquarters by 3."}
 
 	// Headquarters is not in any deck: each player starts with one in the middle building zone.
 	Headquarters = &CardDef{Name: "Headquarters", Kind: Building, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Can't be destroyed by card effects."}
 
-	SecondWind  = &CardDef{Name: "Second Wind", Kind: Spell, Cost: 1, Effect: Heal1000, Text: "Repair your Headquarters by 1000."}
-	Fireball    = &CardDef{Name: "Fireball", Kind: Spell, Cost: 1, Effect: Burn800, Text: "Deal 800 damage to your opponent's Headquarters."}
+	SecondWind  = &CardDef{Name: "Second Wind", Kind: Spell, Cost: 1, Effect: Heal10, Text: "Repair your Headquarters by 10."}
+	Fireball    = &CardDef{Name: "Fireball", Kind: Spell, Cost: 1, Effect: Burn8, Text: "Deal 8 damage to your opponent's Headquarters."}
 	Insight     = &CardDef{Name: "Insight", Kind: Spell, Cost: 1, Effect: DrawNext2, Text: "Next turn, draw 2 extra cards."}
 	Thunderclap = &CardDef{Name: "Thunderclap", Kind: Spell, Cost: 2, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
 	Cataclysm   = &CardDef{Name: "Cataclysm", Kind: Spell, Cost: 2, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
@@ -81,14 +73,10 @@ var starter = []struct {
 	c *CardDef
 	n int
 }{
-	{GearRat, 2}, {IronSquire, 2}, {NightOwlScout, 2}, {EmberHound, 2}, {MossGolem, 2}, {StormLancer, 2},
-	{CrimsonKnight, 2}, {ThunderWyvern, 2}, {AncientColossus, 1}, {VoidDragon, 1},
-	{Barracks, 2}, {Watchtower, 1}, {Shrine, 2},
-	{SecondWind, 1}, {Fireball, 1}, {Insight, 1}, {Thunderclap, 1}, {Cataclysm, 1}, {Earthquake, 1},
-	{SpikePit, 2}, {SmokeScreen, 1},
+	{Soldier, 10}, {Knight, 5},
 }
 
-// StarterDeck returns a fresh, unshuffled 32-card deck.
+// StarterDeck returns a fresh, unshuffled 15-card deck.
 func StarterDeck() []*CardDef {
 	var deck []*CardDef
 	for _, e := range starter {
