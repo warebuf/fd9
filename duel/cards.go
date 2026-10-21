@@ -50,8 +50,8 @@ type CardDef struct {
 }
 
 var (
-	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 10, DEF: 10, Text: "Holds the line."}
-	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 15, DEF: 15, Text: "Breaks the line."}
+	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, DEF: 5, Text: "Holds the line."}
+	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 10, DEF: 10, Text: "Breaks the line."}
 
 	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
 	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitDEF3, Text: "Your units gain 3 DEF."}
