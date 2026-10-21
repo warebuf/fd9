@@ -11,13 +11,14 @@ A bare-bones card duel in Go ([Ebitengine](https://ebitengine.org)) where both p
 
 Each side has three rows of 5 slots: **units** (fight), **buildings** (stay out with an ongoing effect), and **spells** (spells and set traps).
 
-- No life points: each player starts with a **Headquarters** (80 HP) in the middle building slot. It takes all damage dealt to you, can be repaired up to 80, and can't be destroyed by card effects.
-- 15-card deck (for now just two units: 1-cost Soldier and 2-cost Knight). Hands work like Balatro: every turn your leftover hand goes to the graveyard and you draw a **fresh 5 cards**. When your deck runs out, your graveyard (played and destroyed cards included) is shuffled back in as a new deck.
+- No life points: each player starts with a **Headquarters** (100 HP) in the middle building slot. It takes all damage dealt to you, can be repaired up to 100, and can't be destroyed by card effects.
+- 15-card deck: 8 Soldiers (1 cost, 10/10), 5 Knights (2 cost, 15/15) and 2 Batteries (2 cost, 15 HP, a building that gains a charge every battle phase; spend a charge while planning for an extra action). Hands work like Balatro: every turn your leftover hand goes to the graveyard and you draw a **fresh 5 cards**. When your deck runs out, your graveyard (played and destroyed cards included) is shuffled back in as a new deck.
 - A turn has two phases:
   1. **Plan.** Both hands are played at once. Each player gets **2 actions**; playing a card from your hand costs its **Cost** in actions (summon or set a unit, build, cast, or set a spell/trap). Free: casting a spell you set on an earlier turn, changing a unit's position, and flip summoning. Nothing takes effect until the plan ends.
   2. **Battle.** New cards land, positions change, then cast spells resolve. Then each player gets an **attack turn**: the first player declares attacks, the defender may answer with traps, and the attacks resolve; then the other player attacks with whatever survived. **Who goes first alternates each turn** (Player 1 on odd turns), for spells and attacks alike.
-- Only units that were on the field before this turn and didn't change position this turn can attack. Attacks target an enemy unit (including one that just arrived), or the enemy Headquarters if they have no units.
-- Combat: ATK vs ATK destroys the weaker one and its controller's Headquarters takes the difference; ATK vs DEF destroys the defender only if ATK is higher, and the attacker's Headquarters takes the difference if it's lower.
+- Face-up attack-position units can attack, including ones summoned this turn, unless they changed position this turn. Attacks target an enemy unit (including one that just arrived), or, if they have no units, any enemy building, Headquarters included.
+- Combat works like Magic: The Gathering. ATK is how much damage a unit deals, DEF is how much it can take. When a unit attacks another, both deal their ATK to each other at the same time, whatever the target's position. A unit is destroyed once the damage on it this turn reaches its DEF; damage wears off at the end of the turn, so several attacks can gang up on one unit. Damage dealt to units never carries over to the Headquarters. Position only decides whether a unit can attack.
+- Buildings have **HP**. A building attacked by a unit takes its ATK, doesn't strike back, and keeps the damage (only the Headquarters can be repaired); at 0 HP it is destroyed.
 - Traps set before this turn can be activated by their owner when attacked. Spike Pit destroys one attacker; Smoke Screen cancels all of the opponent's attacks this turn.
 - You lose when your Headquarters falls. If both fall at once, it's a draw.
 

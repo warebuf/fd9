@@ -36,6 +36,7 @@ const (
 	UnitATK2
 	UnitDEF3
 	Regen3
+	StoreCharge // gains a charge every battle phase; spend one for an extra action
 )
 
 type CardDef struct {
@@ -43,17 +44,19 @@ type CardDef struct {
 	Kind     Kind
 	Cost     int // actions it takes to play from the hand
 	ATK, DEF int // units only
+	HP       int // buildings only, except Headquarters (see StartHQ)
 	Effect   Effect
 	Text     string
 }
 
 var (
 	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 10, DEF: 10, Text: "Holds the line."}
-	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 20, DEF: 20, Text: "Breaks the line."}
+	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 15, DEF: 15, Text: "Breaks the line."}
 
-	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
-	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, Effect: UnitDEF3, Text: "Your units gain 3 DEF."}
-	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, Effect: Regen3, Text: "At the start of your turn, repair your Headquarters by 3."}
+	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
+	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitDEF3, Text: "Your units gain 3 DEF."}
+	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Effect: Regen3, Text: "At the start of your turn, repair your Headquarters by 3."}
+	Battery    = &CardDef{Name: "Battery", Kind: Building, Cost: 2, HP: 15, Effect: StoreCharge, Text: "Gains a charge every battle phase. While planning, spend a charge to gain an extra action."}
 
 	// Headquarters is not in any deck: each player starts with one in the middle building zone.
 	Headquarters = &CardDef{Name: "Headquarters", Kind: Building, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Can't be destroyed by card effects."}
@@ -73,7 +76,7 @@ var starter = []struct {
 	c *CardDef
 	n int
 }{
-	{Soldier, 10}, {Knight, 5},
+	{Soldier, 8}, {Knight, 5}, {Battery, 2},
 }
 
 // StarterDeck returns a fresh, unshuffled 15-card deck.

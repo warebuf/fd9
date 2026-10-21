@@ -297,7 +297,7 @@ func (g *Game) makeButtons() {
 			if d.P[v].AttackFrom(s.idx) != nil {
 				add("Cancel attack", func() { g.act(d.CancelAttack(s.idx)) })
 			} else {
-				add("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit or the Headquarters to attack." })
+				add("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit, or a building if they have none, to attack." })
 			}
 		}
 		add("Done attacking  [Space]", func() { g.act(d.EndAttacks()) })
@@ -336,6 +336,10 @@ func (g *Game) makeButtons() {
 			if sp := d.P[p].Spells[s.idx]; c.Kind == duel.Spell && !sp.Cast && sp.Turn < d.Turn {
 				add("Cast", func() { g.act(d.CastSetSpell(p, s.idx)) })
 			}
+		case rowBuildings:
+			if c.Effect == duel.StoreCharge {
+				add(fmt.Sprintf("Use charge (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseCharge(p, s.idx)) })
+			}
 		}
 	}
 	add("End plan  [Space]", func() { g.act(d.EndPlan()) })
@@ -358,8 +362,8 @@ func (g *Game) clickBoard(s *spot) {
 		case s == nil || s.player == v:
 		case s.row == rowUnits:
 			g.act(d.DeclareAttack(g.sel.idx, s.idx))
-		case s.row == rowBuildings && s.idx == duel.HQZone:
-			g.act(d.DeclareAttack(g.sel.idx, -1))
+		case s.row == rowBuildings:
+			g.act(d.DeclareBuildingAttack(g.sel.idx, s.idx))
 		}
 		return
 	}
@@ -370,7 +374,7 @@ func (g *Game) clickBoard(s *spot) {
 	switch {
 	case !ok:
 	case d.Phase == duel.Plan:
-		ok = s.row != rowBuildings
+		ok = s.row != rowBuildings || g.card(*s).Effect == duel.StoreCharge
 	case d.Responder >= 0:
 		ok = s.player == v && s.row == rowSpells
 	default:
@@ -484,7 +488,9 @@ func (g *Game) drawAttacks(screen *ebiten.Image) {
 			switch {
 			case a.Target == -1 && d.P[1-p].Buildings[duel.HQZone] != nil:
 				to = g.cardRect(spot{1 - p, rowBuildings, duel.HQZone})
-			case a.Target >= 0 && d.P[1-p].Units[a.Target] != nil:
+			case a.Building && d.P[1-p].Buildings[a.Target] != nil:
+				to = g.cardRect(spot{1 - p, rowBuildings, a.Target})
+			case a.Target >= 0 && !a.Building && d.P[1-p].Units[a.Target] != nil:
 				to = g.cardRect(spot{1 - p, rowUnits, a.Target})
 			default:
 				continue
@@ -530,11 +536,16 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 		case c.Kind == duel.Unit:
 			atk, def := c.ATK, c.DEF
 			if s.row == rowUnits {
-				atk, def = d.ATK(s.player, s.idx), d.DEF(s.player, s.idx)
+				atk, def = d.ATK(s.player, s.idx), d.DEF(s.player, s.idx)-d.P[s.player].Units[s.idx].Damage
 			}
 			drawText(screen, fmt.Sprintf("%d/%d", atk, def), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		case c == duel.Headquarters:
 			drawText(screen, fmt.Sprintf("HP %d", d.P[s.player].HQ), faceTiny, r.x+4, r.y+r.h-16, colInk)
+		case s.row == rowBuildings && c.Effect == duel.StoreCharge:
+			b := d.P[s.player].Buildings[s.idx]
+			drawText(screen, fmt.Sprintf("HP %d · Chg %d", b.HP, b.Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
+		case s.row == rowBuildings:
+			drawText(screen, fmt.Sprintf("HP %d", d.P[s.player].Buildings[s.idx].HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		default:
 			drawText(screen, strings.ToUpper(c.Kind.String()), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		}
@@ -560,7 +571,7 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 	hl := color.Color(nil)
 	v := g.actor()
 	switch {
-	case g.mode == modeAttack && s.player != v && (s.row == rowUnits || c == duel.Headquarters):
+	case g.mode == modeAttack && s.player != v && (s.row == rowUnits || s.row == rowBuildings && !d.HasUnits(s.player)):
 		hl = colTarget
 	case g.sel != nil && *g.sel == s:
 		hl = colSelect
@@ -598,6 +609,9 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 				u := d.P[s.player].Units[s.idx]
 				pos := map[duel.Pos]string{duel.FaceUpAttack: "attack", duel.FaceUpDefense: "defense", duel.FaceDownDefense: "face-down defense"}[u.Pos]
 				info += fmt.Sprintf("\nOn the field in %s (ATK %d / DEF %d)", pos, d.ATK(s.player, s.idx), d.DEF(s.player, s.idx))
+				if u.Damage > 0 {
+					info += fmt.Sprintf(" · %d damage this turn", u.Damage)
+				}
 			}
 		}
 		if s.row == rowSpells {
@@ -605,6 +619,12 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 		if c == duel.Headquarters {
 			info += fmt.Sprintf(" · %d / %d HP", d.P[s.player].HQ, duel.StartHQ)
+		} else if c.Kind == duel.Building {
+			hp := c.HP
+			if s.row == rowBuildings {
+				hp = d.P[s.player].Buildings[s.idx].HP
+			}
+			info += fmt.Sprintf(" · %d / %d HP", hp, c.HP)
 		}
 		for _, line := range wrap(info, faceSmall, w) {
 			drawText(screen, line, faceSmall, panelX, y, colDim)

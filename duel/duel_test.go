@@ -101,28 +101,33 @@ func TestActions(t *testing.T) {
 	}
 }
 
-func TestNewUnitsCantAttack(t *testing.T) {
-	d := newTest(t, []*CardDef{Soldier}, nil)
-	place(d, 0, 0, Knight, FaceUpAttack)
-	must(t, d.Summon(0, 0, false)) // lands in zone 1
+func TestNewUnitsCanAttack(t *testing.T) {
+	d := newTest(t, []*CardDef{Soldier, Knight}, nil)
+	must(t, d.Summon(0, 0, false)) // the Soldier lands in zone 0
+	d.Actions[0] = MaxActions      // room for the Knight too
+	must(t, d.Summon(0, 0, true))  // the Knight is set face-down in zone 1
 	must(t, d.EndPlan())
 	if d.Phase != Battle || d.Attacker != 0 {
 		t.Fatalf("phase %v attacker %d", d.Phase, d.Attacker)
 	}
 	if err := d.DeclareAttack(1, -1); err == nil {
-		t.Fatal("a unit attacked the turn it arrived")
+		t.Fatal("a face-down unit attacked")
 	}
 	must(t, d.DeclareAttack(0, -1))
+	must(t, d.EndAttacks())
+	if d.P[1].HQ != StartHQ-10 {
+		t.Fatalf("HQ %d", d.P[1].HQ)
+	}
 }
 
 func TestAttackTurnsAreInOrder(t *testing.T) {
 	d := newTest(t, nil, nil)
-	place(d, 0, 0, Knight, FaceUpAttack)  // 20
+	place(d, 0, 0, Knight, FaceUpAttack)  // 15
 	place(d, 1, 0, Soldier, FaceUpAttack) // 10
 	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, 0))
 	must(t, d.EndAttacks()) // the soldier falls before Player 2's attack turn
-	if d.P[1].Units[0] != nil || d.P[1].HQ != StartHQ-10 || d.P[0].HQ != StartHQ {
+	if d.P[1].Units[0] != nil || d.P[1].HQ != StartHQ || d.P[0].HQ != StartHQ {
 		t.Fatalf("units %v HQ %d / %d", d.P[1].Units, d.P[0].HQ, d.P[1].HQ)
 	}
 	if !logged(d, "Player 2 has nothing to attack with") || d.Turn != 4 || d.Phase != Plan {
@@ -154,10 +159,36 @@ func TestAttackIntoDefense(t *testing.T) {
 	place(d, 0, 0, Soldier, FaceUpAttack)
 	place(d, 1, 0, Knight, FaceDownDefense)
 	must(t, d.EndPlan())
-	must(t, d.DeclareAttack(0, 0)) // 10 into 20 DEF: attacker's HQ takes 10
+	must(t, d.DeclareAttack(0, 0)) // 10 into a 15/15: the knight survives and kills the soldier
 	must(t, d.EndAttacks())
-	if d.P[1].Units[0].Pos != FaceUpDefense || d.P[0].HQ != StartHQ-10 {
-		t.Fatalf("knight %v HQ %d", d.P[1].Units[0].Pos, d.P[0].HQ)
+	k := d.P[1].Units[0]
+	if k.Pos != FaceUpDefense || !logged(d, "Knight has 10 damage") || d.P[0].Units[0] != nil || d.P[0].HQ != StartHQ {
+		t.Fatalf("knight %v soldier %v HQ %d", k, d.P[0].Units[0], d.P[0].HQ)
+	}
+}
+
+func TestDamageAddsUpAndWearsOff(t *testing.T) {
+	d := newTest(t, nil, nil)
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 0, 1, Soldier, FaceUpAttack)
+	place(d, 1, 0, Knight, FaceUpAttack)
+	place(d, 1, 1, Knight, FaceUpAttack)
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0))
+	must(t, d.DeclareAttack(1, 0)) // 10 + 10 brings down a 15/15
+	must(t, d.EndAttacks())
+	if d.HasUnits(0) || d.P[1].Units[0] != nil {
+		t.Fatalf("units %v / %v", d.P[0].Units, d.P[1].Units)
+	}
+
+	d = newTest(t, nil, nil)
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 1, 0, Knight, FaceUpDefense)
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0))
+	must(t, d.EndAttacks())
+	if d.P[1].Units[0].Damage != 0 || d.Turn != 4 {
+		t.Fatalf("damage %d turn %d", d.P[1].Units[0].Damage, d.Turn)
 	}
 }
 
@@ -178,6 +209,38 @@ func TestHQAttack(t *testing.T) {
 	must(t, d.EndAttacks())
 	if d.P[1].HQ != 0 || d.Winner != 0 || d.P[1].Buildings[HQZone] != nil {
 		t.Fatalf("HQ %d winner %d", d.P[1].HQ, d.Winner)
+	}
+}
+
+func TestBuildingAttack(t *testing.T) {
+	d := newTest(t, nil, []*CardDef{Soldier, Battery})
+	place(d, 0, 0, Knight, FaceUpAttack)
+	place(d, 0, 1, Knight, FaceUpAttack)
+	must(t, d.Summon(1, 0, true)) // a new unit blocks it
+	must(t, d.EndPlan())
+	if err := d.DeclareBuildingAttack(0, 0); err == nil {
+		t.Fatal("attacked a building past a unit")
+	}
+
+	d = newTest(t, nil, []*CardDef{Battery})
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 0, 1, Soldier, FaceUpAttack)
+	must(t, d.Build(1, 0))
+	must(t, d.EndPlan())
+	must(t, d.DeclareBuildingAttack(0, 0)) // 10 into a 15 HP Battery
+	must(t, d.EndAttacks())
+	if b := d.P[1].Buildings[0]; b == nil || b.HP != 5 || d.P[0].Units[0] == nil {
+		t.Fatalf("battery %v attacker %v", b, d.P[0].Units[0])
+	}
+	must(t, d.EndPlan()) // the damage stays: one more hit brings it down
+	must(t, d.DeclareBuildingAttack(1, 0))
+	must(t, d.DeclareBuildingAttack(0, HQZone)) // the HQ zone means the Headquarters
+	if a := d.P[0].Attacks[1]; a.Target != -1 || a.Building {
+		t.Fatalf("attack %v", a)
+	}
+	must(t, d.EndAttacks())
+	if d.P[1].Buildings[0] != nil || !logged(d, "Battery is destroyed") || d.P[1].HQ != StartHQ-10 {
+		t.Fatalf("battery %v HQ %d", d.P[1].Buildings[0], d.P[1].HQ)
 	}
 }
 
@@ -204,6 +267,28 @@ func TestBuildings(t *testing.T) {
 	finishTurn(t, d) // next turn: Shrine repairs
 	if d.P[0].HQ != StartHQ-7 {
 		t.Fatalf("HQ %d, want %d", d.P[0].HQ, StartHQ-7)
+	}
+}
+
+func TestBattery(t *testing.T) {
+	d := newTest(t, []*CardDef{Battery}, nil)
+	must(t, d.Build(0, 0))
+	if err := d.UseCharge(0, 0); err == nil {
+		t.Fatal("used a charge from an empty Battery")
+	}
+	finishTurn(t, d) // charges up in the battle phase
+	b := d.P[0].Buildings[0]
+	if b.Charges != 1 {
+		t.Fatalf("charges %d", b.Charges)
+	}
+	must(t, d.UseCharge(0, 0))
+	if b.Charges != 0 || d.Actions[0] != MaxActions+1 || d.Actions[1] != MaxActions {
+		t.Fatalf("charges %d actions %v", b.Charges, d.Actions)
+	}
+	finishTurn(t, d) // the extra action doesn't carry over
+	finishTurn(t, d)
+	if b.Charges != 2 || d.Actions[0] != MaxActions {
+		t.Fatalf("charges %d actions %v", b.Charges, d.Actions)
 	}
 }
 
@@ -247,7 +332,7 @@ func TestDeclineTrap(t *testing.T) {
 	must(t, d.DeclareAttack(0, -1))
 	must(t, d.EndAttacks())
 	must(t, d.EndResponse())
-	if d.P[1].HQ != StartHQ-20 || d.P[1].Spells[0] == nil {
+	if d.P[1].HQ != StartHQ-15 || d.P[1].Spells[0] == nil {
 		t.Fatalf("HQ %d trap %v", d.P[1].HQ, d.P[1].Spells[0])
 	}
 }

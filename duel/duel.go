@@ -23,9 +23,9 @@ import (
 )
 
 const (
-	StartHQ    = 80 // Headquarters hit points
-	HandSize   = 5  // cards drawn every turn
-	MaxActions = 2  // per turn; unused actions don't carry over
+	StartHQ    = 100 // Headquarters hit points
+	HandSize   = 5   // cards drawn every turn
+	MaxActions = 2   // per turn; unused actions don't carry over
 	Zones      = 5
 	HQZone     = Zones / 2
 	Tie        = 2 // Winner when both players lose at once
@@ -53,11 +53,14 @@ type UnitSlot struct {
 	Pos    Pos
 	Turn   int  // turn it arrived on the field
 	Change bool // a position change or flip summon is planned this turn
+	Damage int  // damage taken this turn; it is destroyed once this reaches its DEF
 }
 
 type BuildingSlot struct {
-	Card *CardDef
-	Turn int // turn it was built
+	Card    *CardDef
+	Turn    int // turn it was built
+	Charges int // stored by a StoreCharge building
+	HP      int // falls when this reaches 0; the Headquarters uses Player.HQ instead
 }
 
 type SpellSlot struct {
@@ -78,9 +81,12 @@ type Player struct {
 	Extra     int      // extra cards to draw next turn
 }
 
-// Attack is a declared attack from one of the player's unit zones. Target is a zone of the
-// defender's, or -1 for their Headquarters.
-type Attack struct{ Attacker, Target int }
+// Attack is a declared attack from one of the player's unit zones. Target is a unit zone of the
+// defender's, a building zone if Building, or -1 for their Headquarters.
+type Attack struct {
+	Attacker, Target int
+	Building         bool
+}
 
 // AttackFrom returns the attack declared by the unit in zone, or nil.
 func (p *Player) AttackFrom(zone int) *Attack {
@@ -285,7 +291,7 @@ func (d *Duel) Build(p, hand int) error {
 	if err := d.play(p, hand, c); err != nil {
 		return err
 	}
-	pl.Buildings[z] = &BuildingSlot{Card: c, Turn: d.Turn}
+	pl.Buildings[z] = &BuildingSlot{Card: c, Turn: d.Turn, HP: c.HP}
 	return nil
 }
 
@@ -378,6 +384,23 @@ func (d *Duel) FlipSummon(p, zone int) error {
 	return nil
 }
 
+// UseCharge spends a charge from p's building in zone for an extra action this turn.
+func (d *Duel) UseCharge(p, zone int) error {
+	if err := d.planning(p); err != nil {
+		return err
+	}
+	if zone < 0 || zone >= Zones || d.P[p].Buildings[zone] == nil || d.P[p].Buildings[zone].Card.Effect != StoreCharge {
+		return errors.New("no charge building there")
+	}
+	b := d.P[p].Buildings[zone]
+	if b.Charges == 0 {
+		return errors.New("it has no charges")
+	}
+	b.Charges--
+	d.Actions[p]++
+	return nil
+}
+
 // EndPlan locks in both plans, reveals them and starts the battle.
 func (d *Duel) EndPlan() error {
 	if err := d.planning(0); err != nil {
@@ -444,6 +467,14 @@ func (d *Duel) reveal() {
 	if d.settle() {
 		return
 	}
+	for p, pl := range d.P {
+		for _, b := range pl.Buildings {
+			if b != nil && b.Card.Effect == StoreCharge {
+				b.Charges++
+				d.logf("%s's %s charges up (%d).", Name(p), b.Card.Name, b.Charges)
+			}
+		}
+	}
 	d.startAttacks(d.First())
 }
 
@@ -466,9 +497,7 @@ func (d *Duel) resolveSpell(me int, c *CardDef) {
 		p := d.P[opp]
 		for z, b := range p.Buildings {
 			if b != nil && b.Card != Headquarters {
-				d.logf("%s's %s is destroyed.", Name(opp), b.Card.Name)
-				p.Grave = append(p.Grave, b.Card)
-				p.Buildings[z] = nil
+				d.destroyBuilding(opp, z)
 			}
 		}
 	}
@@ -481,6 +510,13 @@ func (d *Duel) destroyAllUnits(p int) {
 			d.destroyUnit(p, z)
 		}
 	}
+}
+
+func (d *Duel) destroyBuilding(p, zone int) {
+	pl := d.P[p]
+	d.logf("%s's %s is destroyed.", Name(p), pl.Buildings[zone].Card.Name)
+	pl.Grave = append(pl.Grave, pl.Buildings[zone].Card)
+	pl.Buildings[zone] = nil
 }
 
 func (d *Duel) destroyUnit(p, zone int) {
@@ -551,8 +587,8 @@ func (d *Duel) attacking() error {
 }
 
 // ready reports why the Attacker's unit in zone can't attack, or nil if it can: it must be a
-// face-up attack-position unit that was on the field before this turn, didn't change position
-// this turn, and isn't attacking already.
+// face-up attack-position unit (one summoned this turn counts) that didn't change position this
+// turn, and isn't attacking already.
 func (d *Duel) ready(zone int) error {
 	pl := d.P[d.Attacker]
 	if zone < 0 || zone >= Zones || pl.Units[zone] == nil {
@@ -560,8 +596,6 @@ func (d *Duel) ready(zone int) error {
 	}
 	u := pl.Units[zone]
 	switch {
-	case u.Turn == d.Turn:
-		return errors.New("it arrived this turn")
 	case u.Change:
 		return errors.New("it changed position this turn")
 	case u.Pos != FaceUpAttack:
@@ -591,7 +625,32 @@ func (d *Duel) DeclareAttack(zone, target int) error {
 		return errors.New("no unit to attack there")
 	}
 	p := d.P[d.Attacker]
-	p.Attacks = append(p.Attacks, Attack{zone, target})
+	p.Attacks = append(p.Attacks, Attack{Attacker: zone, Target: target})
+	return nil
+}
+
+// DeclareBuildingAttack has the Attacker's unit in zone attack the opponent's building in
+// target, which is only allowed while they have no units. The Headquarters zone means the
+// Headquarters, as DeclareAttack(zone, -1).
+func (d *Duel) DeclareBuildingAttack(zone, target int) error {
+	if target == HQZone {
+		return d.DeclareAttack(zone, -1)
+	}
+	if err := d.attacking(); err != nil {
+		return err
+	}
+	if err := d.ready(zone); err != nil {
+		return err
+	}
+	opp := 1 - d.Attacker
+	if d.HasUnits(opp) {
+		return errors.New("can't attack buildings while the opponent has units")
+	}
+	if target < 0 || target >= Zones || d.P[opp].Buildings[target] == nil {
+		return errors.New("no building to attack there")
+	}
+	p := d.P[d.Attacker]
+	p.Attacks = append(p.Attacks, Attack{Attacker: zone, Target: target, Building: true})
 	return nil
 }
 
@@ -684,6 +743,15 @@ func (d *Duel) EndResponse() error {
 	return nil
 }
 
+// checkDamage destroys p's unit in zone if the damage on it has reached its DEF.
+func (d *Duel) checkDamage(p, zone int) {
+	if u := d.P[p].Units[zone]; u.Damage >= d.DEF(p, zone) {
+		d.destroyUnit(p, zone)
+	} else if u.Damage > 0 {
+		d.logf("%s's %s has %d damage.", Name(p), u.Card.Name, u.Damage)
+	}
+}
+
 // strike resolves the Attacker's attacks one at a time, then passes the attack turn on.
 func (d *Duel) strike() {
 	me, opp := d.Attacker, 1-d.Attacker
@@ -698,6 +766,20 @@ func (d *Duel) strike() {
 			d.damage(opp, atk)
 			continue
 		}
+		if a.Building {
+			b := d.P[opp].Buildings[a.Target]
+			if b == nil {
+				d.logf("%s's target is gone.", name)
+				continue
+			}
+			// buildings don't strike back, and their damage stays
+			b.HP = max(0, b.HP-atk)
+			d.logf("%s attacks %s's %s: %d damage (%d left).", name, Name(opp), b.Card.Name, atk, b.HP)
+			if b.HP == 0 {
+				d.destroyBuilding(opp, a.Target)
+			}
+			continue
+		}
 		t := d.P[opp].Units[a.Target]
 		if t == nil {
 			d.logf("%s's target is gone.", name)
@@ -709,28 +791,12 @@ func (d *Duel) strike() {
 		} else {
 			d.logf("%s attacks %s.", name, t.Card.Name)
 		}
-		if t.Pos == FaceUpAttack {
-			tatk := d.ATK(opp, a.Target)
-			switch {
-			case atk > tatk:
-				d.destroyUnit(opp, a.Target)
-				d.damage(opp, atk-tatk)
-			case atk < tatk:
-				d.destroyUnit(me, a.Attacker)
-				d.damage(me, tatk-atk)
-			case atk > 0:
-				d.destroyUnit(me, a.Attacker)
-				d.destroyUnit(opp, a.Target)
-			}
-			continue
-		}
-		tdef := d.DEF(opp, a.Target)
-		switch {
-		case atk > tdef:
-			d.destroyUnit(opp, a.Target)
-		case atk < tdef:
-			d.damage(me, tdef-atk)
-		}
+		// MTG-style: both deal their ATK to each other at once, whatever the target's position,
+		// and nothing carries over to the Headquarters
+		d.P[me].Units[a.Attacker].Damage += d.ATK(opp, a.Target)
+		t.Damage += atk
+		d.checkDamage(me, a.Attacker)
+		d.checkDamage(opp, a.Target)
 	}
 	d.P[me].Attacks = nil
 	if d.settle() {
@@ -749,7 +815,7 @@ func (d *Duel) endTurn() {
 		pl.Attacks = nil
 		for _, u := range pl.Units {
 			if u != nil {
-				u.Change = false
+				u.Change, u.Damage = false, 0
 			}
 		}
 	}
