@@ -139,6 +139,8 @@ type Game struct {
 	msg     string
 	hover   *spot
 	buttons []button
+	play    func() // Space: the selected card's main action
+	next    func() // Enter: end the plan / attacks / response
 }
 
 func newGame() *Game {
@@ -261,13 +263,26 @@ func (g *Game) hit(x, y int) *spot {
 
 func (g *Game) makeButtons() {
 	d := g.d
-	g.buttons = nil
+	g.buttons, g.play, g.next = nil, nil, nil
 	add := func(label string, act func()) {
 		y := float32(250 + len(g.buttons)*40)
 		g.buttons = append(g.buttons, button{label, rect{panelX, y, screenW - panelX - 12, 34}, act})
 	}
+	// play adds a card action; the first one is bound to Space
+	play := func(label string, act func()) {
+		if g.play == nil {
+			g.play = act
+			label += "  [Space]"
+		}
+		add(label, act)
+	}
+	// end adds the button that ends this step, bound to Enter
+	end := func(label string, act func()) {
+		g.next = act
+		add(label+"  [Enter]", act)
+	}
 	if d.Winner >= 0 {
-		add("New duel", func() { *g = *newGame() })
+		end("New duel", func() { *g = *newGame() })
 		return
 	}
 	v := g.actor()
@@ -278,13 +293,13 @@ func (g *Game) makeButtons() {
 			case duel.DestroyAttacker:
 				for _, i := range d.Incoming(v) {
 					a := d.P[1-v].Attacks[i]
-					add(fmt.Sprintf("Destroy %s (zone %d)", d.P[1-v].Units[a.Attacker].Card.Name, a.Attacker+1), func() { g.act(d.Respond(s.idx, i)) })
+					play(fmt.Sprintf("Destroy %s (zone %d)", d.P[1-v].Units[a.Attacker].Card.Name, a.Attacker+1), func() { g.act(d.Respond(s.idx, i)) })
 				}
 			default:
-				add("Activate "+c.Name, func() { g.act(d.Respond(s.idx, -1)) })
+				play("Activate "+c.Name, func() { g.act(d.Respond(s.idx, -1)) })
 			}
 		}
-		add("Done  [Space]", func() { g.act(d.EndResponse()) })
+		end("Done", func() { g.act(d.EndResponse()) })
 		return
 	}
 	if d.Phase == duel.Battle {
@@ -295,12 +310,12 @@ func (g *Game) makeButtons() {
 		}
 		if s := g.sel; s != nil {
 			if d.P[v].AttackFrom(s.idx) != nil {
-				add("Cancel attack", func() { g.act(d.CancelAttack(s.idx)) })
+				play("Cancel attack", func() { g.act(d.CancelAttack(s.idx)) })
 			} else {
-				add("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit, or a building if they have none, to attack." })
+				play("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit, or a building if they have none, to attack." })
 			}
 		}
-		add("Done attacking  [Space]", func() { g.act(d.EndAttacks()) })
+		end("Done attacking", func() { g.act(d.EndAttacks()) })
 		return
 	}
 	if s := g.sel; s != nil {
@@ -309,15 +324,15 @@ func (g *Game) makeButtons() {
 		case rowHand:
 			switch c.Kind {
 			case duel.Unit:
-				add("Summon", func() { g.act(d.Summon(p, s.idx, false)) })
-				add("Set", func() { g.act(d.Summon(p, s.idx, true)) })
+				play("Summon", func() { g.act(d.Summon(p, s.idx, false)) })
+				play("Set", func() { g.act(d.Summon(p, s.idx, true)) })
 			case duel.Building:
-				add("Build", func() { g.act(d.Build(p, s.idx)) })
+				play("Build", func() { g.act(d.Build(p, s.idx)) })
 			case duel.Spell:
-				add("Cast", func() { g.act(d.CastSpell(p, s.idx)) })
-				add("Set", func() { g.act(d.SetSpell(p, s.idx)) })
+				play("Cast", func() { g.act(d.CastSpell(p, s.idx)) })
+				play("Set", func() { g.act(d.SetSpell(p, s.idx)) })
 			case duel.Trap:
-				add("Set", func() { g.act(d.SetSpell(p, s.idx)) })
+				play("Set", func() { g.act(d.SetSpell(p, s.idx)) })
 			}
 		case rowUnits:
 			u := d.P[p].Units[s.idx]
@@ -326,23 +341,23 @@ func (g *Game) makeButtons() {
 			}
 			switch u.Pos {
 			case duel.FaceUpAttack:
-				add("Switch to defense", func() { g.act(d.ChangePosition(p, s.idx)) })
+				play("Switch to defense", func() { g.act(d.ChangePosition(p, s.idx)) })
 			case duel.FaceUpDefense:
-				add("Switch to attack", func() { g.act(d.ChangePosition(p, s.idx)) })
+				play("Switch to attack", func() { g.act(d.ChangePosition(p, s.idx)) })
 			case duel.FaceDownDefense:
-				add("Flip summon", func() { g.act(d.FlipSummon(p, s.idx)) })
+				play("Flip summon", func() { g.act(d.FlipSummon(p, s.idx)) })
 			}
 		case rowSpells:
 			if sp := d.P[p].Spells[s.idx]; c.Kind == duel.Spell && !sp.Cast && sp.Turn < d.Turn {
-				add("Cast", func() { g.act(d.CastSetSpell(p, s.idx)) })
+				play("Cast", func() { g.act(d.CastSetSpell(p, s.idx)) })
 			}
 		case rowBuildings:
 			if c.Effect == duel.StoreCharge {
-				add(fmt.Sprintf("Use charge (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseCharge(p, s.idx)) })
+				play(fmt.Sprintf("Use charge (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseCharge(p, s.idx)) })
 			}
 		}
 	}
-	add("End plan  [Space]", func() { g.act(d.EndPlan()) })
+	end("End plan", func() { g.act(d.EndPlan()) })
 }
 
 func contains(zs []int, z int) bool {
@@ -388,22 +403,16 @@ func (g *Game) clickBoard(s *spot) {
 }
 
 func (g *Game) Update() error {
-	d := g.d
 	mx, my := ebiten.CursorPosition()
 	g.hover = g.hit(mx, my)
 	g.makeButtons()
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeySpace) && d.Winner < 0:
+	case inpututil.IsKeyJustPressed(ebiten.KeySpace) && g.play != nil:
+		g.play()
+	case (inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)) && g.next != nil:
 		g.reset()
-		switch {
-		case d.Phase == duel.Plan:
-			g.act(d.EndPlan())
-		case d.Responder >= 0:
-			g.act(d.EndResponse())
-		default:
-			g.act(d.EndAttacks())
-		}
+		g.next()
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
 		g.reset()
 	case click:

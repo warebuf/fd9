@@ -24,4 +24,4 @@ Each side has three rows of 5 slots: **units** (fight), **buildings** (stay out 
 
 ## Controls
 
-Click a card in either hand or on either field, then use the buttons on the right. On an attack turn, select a unit, press Attack, then click the target. Space = end plan / done attacking / done answering, Esc = cancel.
+Click a card in either hand or on either field, then use the buttons on the right. On an attack turn, select a unit, press Attack, then click the target. Space = the selected card's main action (the first button), Enter = end plan / done attacking / done answering, Esc = cancel.
