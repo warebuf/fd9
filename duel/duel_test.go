@@ -29,16 +29,12 @@ func place(d *Duel, p, zone int, c *CardDef, pos Pos) {
 	d.P[p].Units[zone] = &UnitSlot{Card: c, Pos: pos, Turn: 1}
 }
 
-// finishTurn ends the plan, then passes every move and lets every attack through.
+// finishTurn ends the plan, then passes until the battle is over.
 func finishTurn(t *testing.T, d *Duel) {
 	t.Helper()
 	must(t, d.EndPlan())
 	for d.Phase == Battle && d.Winner < 0 {
-		if d.Responder >= 0 {
-			must(t, d.EndResponse())
-		} else {
-			must(t, d.Pass())
-		}
+		must(t, d.Pass())
 	}
 }
 
@@ -107,11 +103,11 @@ func TestNewUnitsCanAttack(t *testing.T) {
 	d.Actions[0] = MaxActions // room for the Knight too
 	must(t, d.Summon(0, 0))   // the Knight lands in zone 1
 	must(t, d.EndPlan())
-	if d.Phase != Battle || d.Attacker != 0 {
-		t.Fatalf("phase %v attacker %d", d.Phase, d.Attacker)
+	if d.Phase != Battle || d.Priority != 0 {
+		t.Fatalf("phase %v priority %d", d.Phase, d.Priority)
 	}
-	must(t, d.DeclareAttack(0, -1))
-	must(t, d.DeclareAttack(1, -1)) // Player 2 has nothing to do, so Player 1 moves again
+	must(t, d.DeclareAttack(0, -1)) // Player 2 can't respond: it resolves, and Player 1 acts again
+	must(t, d.DeclareAttack(1, -1))
 	if d.P[1].HQ != StartHQ-15 || d.Turn != 4 {
 		t.Fatalf("HQ %d", d.P[1].HQ)
 	}
@@ -124,14 +120,15 @@ func TestMovesAlternate(t *testing.T) {
 		place(d, 1, z, Soldier, FaceUpAttack)
 	}
 	must(t, d.EndPlan())
-	must(t, d.DeclareAttack(0, 0)) // resolves at once; the target doesn't strike back
-	if d.P[0].Units[0] == nil || d.P[0].Units[0].Damage != 0 || d.P[1].Units[0] != nil || d.Attacker != 1 {
-		t.Fatalf("units %v / %v attacker %d", d.P[0].Units, d.P[1].Units, d.Attacker)
+	must(t, d.DeclareAttack(0, 0)) // just declared: Player 2 may respond
+	if d.P[1].Units[0] == nil || len(d.Stack) != 1 || d.Priority != 1 {
+		t.Fatalf("units %v stack %v priority %d", d.P[1].Units, d.Stack, d.Priority)
 	}
-	if err := d.DeclareAttack(0, 1); err == nil {
-		t.Fatal("attacked from an empty zone")
+	must(t, d.DeclareAttack(1, 1)) // responding with an attack: Player 1's goes through first
+	if d.P[1].Units[0] != nil || d.P[0].Units[1] == nil || len(d.Stack) != 1 || d.Priority != 0 {
+		t.Fatalf("units %v / %v stack %v priority %d", d.P[0].Units, d.P[1].Units, d.Stack, d.Priority)
 	}
-	must(t, d.DeclareAttack(1, 1)) // Player 2's move; then nobody can do anything
+	must(t, d.Pass()) // Player 1 lets it resolve; then nobody can do anything
 	if d.P[0].Units[0] == nil || d.P[0].Units[1] != nil || d.P[1].Units[1] == nil || d.Turn != 4 || d.Phase != Plan {
 		t.Fatalf("turn %d phase %v units %v / %v", d.Turn, d.Phase, d.P[0].Units, d.P[1].Units)
 	}
@@ -159,11 +156,15 @@ func TestPassThenMove(t *testing.T) {
 	place(d, 1, 1, Soldier, FaceUpAttack)
 	must(t, d.EndPlan())
 	must(t, d.Pass())
-	must(t, d.DeclareAttack(0, 0)) // Player 2 moves, so Player 1 gets another move
-	if d.Phase != Battle || d.Attacker != 0 || d.P[0].Units[0].Damage != 5 {
-		t.Fatalf("phase %v attacker %d", d.Phase, d.Attacker)
+	must(t, d.DeclareAttack(0, 0)) // Player 2 acts, so Player 1 gets priority again
+	if d.Phase != Battle || d.Priority != 0 {
+		t.Fatalf("phase %v priority %d", d.Phase, d.Priority)
 	}
 	must(t, d.DeclareAttack(0, 1))
+	if d.P[0].Units[0].Damage != 5 {
+		t.Fatalf("knight damage %d", d.P[0].Units[0].Damage)
+	}
+	must(t, d.Pass())
 	if d.P[0].Units[0] == nil || d.P[1].Units[0] == nil || d.P[1].Units[1] != nil || d.Turn != 4 {
 		t.Fatalf("units %v / %v turn %d", d.P[0].Units, d.P[1].Units, d.Turn)
 	}
@@ -174,17 +175,17 @@ func TestFirstAttackerAlternates(t *testing.T) {
 	place(d, 0, 0, Soldier, FaceUpAttack)
 	place(d, 1, 0, Soldier, FaceUpAttack)
 	must(t, d.EndPlan())
-	if d.Attacker != 0 {
-		t.Fatalf("turn 3 attacker %d", d.Attacker)
+	if d.Priority != 0 {
+		t.Fatalf("turn 3 priority %d", d.Priority)
 	}
 	must(t, d.Pass())
-	if d.Attacker != 1 {
-		t.Fatalf("second attacker %d", d.Attacker)
+	if d.Priority != 1 {
+		t.Fatalf("second priority %d", d.Priority)
 	}
 	must(t, d.Pass()) // both passed in a row: the battle ends
 	must(t, d.EndPlan())
-	if d.Turn != 4 || d.Attacker != 1 {
-		t.Fatalf("turn %d attacker %d", d.Turn, d.Attacker)
+	if d.Turn != 4 || d.Priority != 1 {
+		t.Fatalf("turn %d priority %d", d.Turn, d.Priority)
 	}
 }
 
@@ -341,10 +342,10 @@ func TestSpikePit(t *testing.T) {
 	d.P[1].Spells[2] = &SpellSlot{Card: SpikePit, Turn: 2}
 	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, -1))
-	if d.Phase != Battle || d.Responder != 1 || d.Pending == nil {
-		t.Fatalf("phase %v responder %d", d.Phase, d.Responder)
+	if d.Phase != Battle || d.Priority != 1 || len(d.Stack) != 1 {
+		t.Fatalf("phase %v priority %d", d.Phase, d.Priority)
 	}
-	must(t, d.Respond(2))
+	must(t, d.ActivateTrap(2)) // Player 1 can't respond: it resolves, and the attack fizzles
 	if d.P[0].Units[0] != nil || d.P[1].HQ != StartHQ || d.Turn != 4 {
 		t.Fatalf("attacker %v HQ %d turn %d", d.P[0].Units[0], d.P[1].HQ, d.Turn)
 	}
@@ -356,7 +357,7 @@ func TestDeclineTrap(t *testing.T) {
 	d.P[1].Spells[0] = &SpellSlot{Card: SmokeScreen, Turn: 2}
 	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, -1))
-	must(t, d.EndResponse())
+	must(t, d.Pass())
 	if d.P[1].HQ != StartHQ-10 || d.P[1].Spells[0] == nil {
 		t.Fatalf("HQ %d trap %v", d.P[1].HQ, d.P[1].Spells[0])
 	}
@@ -369,7 +370,8 @@ func TestSmokeScreen(t *testing.T) {
 	d.P[1].Spells[0] = &SpellSlot{Card: SmokeScreen, Turn: 2}
 	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, -1))
-	must(t, d.Respond(0)) // the other Knight can't attack either, so the turn ends
+	must(t, d.ActivateTrap(0))
+	must(t, d.Pass()) // the other Knight can't attack either, so the turn ends
 	if d.P[1].HQ != StartHQ || d.Turn != 4 || d.P[0].Negated {
 		t.Fatalf("HQ %d turn %d negated %v", d.P[1].HQ, d.Turn, d.P[0].Negated)
 	}
@@ -435,6 +437,7 @@ func TestBuffOnNewUnit(t *testing.T) {
 	must(t, d.Summon(1, 0))
 	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, 0)) // enough to bring down a 10 HP Knight
+	must(t, d.Pass())
 	if d.P[0].Units[0] == nil || d.P[1].Units[0] != nil {
 		t.Fatalf("units %v / %v", d.P[0].Units, d.P[1].Units)
 	}
@@ -461,7 +464,8 @@ func TestBattleCast(t *testing.T) {
 	if err := d.DeclareAttack(0, -1); err == nil {
 		t.Fatal("attacked the Headquarters past a unit")
 	}
-	must(t, d.BattleCast(0, -1)) // Thunderclap clears the way
+	must(t, d.BattleCast(0, -1)) // Thunderclap
+	must(t, d.Pass())            // Player 2 lets it resolve: the way is clear
 	if d.P[1].Units[0] != nil || d.Actions[0] != MaxActions {
 		t.Fatalf("knight %v actions %d", d.P[1].Units[0], d.Actions[0])
 	}
@@ -485,5 +489,29 @@ func TestBattleCastSet(t *testing.T) {
 	must(t, d.BattleCastSet(0, 0))
 	if d.P[0].Spells[0] != nil || d.ATK(0, 0) != 10 {
 		t.Fatalf("spell %v ATK %d", d.P[0].Spells[0], d.ATK(0, 0))
+	}
+}
+
+func TestSpellRespondsToAttack(t *testing.T) {
+	d := newTest(t, nil, []*CardDef{Fortify})
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 1, 0, Soldier, FaceUpDefense)
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0))
+	must(t, d.BattleCast(0, 0)) // Fortify on top resolves first: 10 HP takes the hit
+	if d.P[1].Units[0] == nil || !logged(d, "Soldier has 5 damage") || d.Turn != 4 {
+		t.Fatalf("soldier %v turn %d log %v", d.P[1].Units[0], d.Turn, d.Log)
+	}
+}
+
+func TestAttackInResponseLosesItsAttacker(t *testing.T) {
+	d := newTest(t, nil, nil)
+	place(d, 0, 0, Knight, FaceUpAttack)
+	place(d, 1, 0, Soldier, FaceUpAttack)
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0))
+	must(t, d.DeclareAttack(0, 0)) // the Knight's attack resolves first and takes the Soldier
+	if d.P[1].Units[0] != nil || !logged(d, "can't make that attack after all") || d.P[0].Units[0].Damage != 0 || d.Turn != 4 {
+		t.Fatalf("soldier %v turn %d log %v", d.P[1].Units[0], d.Turn, d.Log)
 	}
 }

@@ -11,11 +11,13 @@
 // A turn has two phases:
 //   - Plan: both players play cards (each costs actions, MaxActions per player per turn) and plan
 //     position changes. Nothing takes effect yet.
-//   - Battle: both plans are carried out and spells resolve. Then the players take turns making
-//     one move each, First first: attack with one unit (the defender may answer with a set
-//     trap), cast a spell (from hand with leftover actions, or set on an earlier turn), or pass.
-//     Moves resolve at once. The battle ends when both players pass in a row. Who goes first
-//     alternates each turn.
+//   - Battle: both plans are carried out and spells resolve. Then First gets priority. Whoever
+//     has priority may declare an attack with one unit, cast a spell (from hand with leftover
+//     actions, or set on an earlier turn), activate a set trap against an attack, or pass. What
+//     they do goes on a stack and the opponent gets priority to respond. Declaring an attack
+//     first lets everything on the stack resolve. Passing lets the stack resolve, last in first,
+//     and the passer keeps priority; with nothing on it, passing hands priority over, and the
+//     battle ends when both players pass in a row. Who goes first alternates each turn.
 package duel
 
 import (
@@ -86,33 +88,41 @@ type Player struct {
 	Negated   bool // their units can't attack for the rest of the turn
 }
 
-// Attack is an attack from one of the Attacker's unit zones. Target is a unit zone of the
+// Attack is an attack from one of its player's unit zones. Target is a unit zone of the
 // defender's, a building zone if Building, or -1 for their Headquarters.
 type Attack struct {
 	Attacker, Target int
 	Building         bool
 }
 
+// Item is something on the Stack waiting to resolve: an Attack, or else a spell or trap. A
+// trap's Target is the Stack index of the attack it answers.
+type Item struct {
+	Player  int
+	Attack  *Attack
+	Spell   *SpellSlot
+	Negated bool // an attack negated by Smoke Screen
+}
+
 type Duel struct {
-	P         [2]*Player
-	Turn      int // starts at 1
-	Phase     Phase
-	Actions   [2]int  // Plan: each player's actions left
-	Attacker  int     // Battle: whose move it is
-	Responder int     // Battle: the defender while they answer the Pending attack, else -1
-	Pending   *Attack // Battle: the attack the Responder is answering
-	Winner    int     // -1 while the duel is on, or Tie
-	Log       []string
-	lost      [2]bool
-	passes    int // Battle: passes in a row; two end the battle
-	rng       *rand.Rand
+	P        [2]*Player
+	Turn     int // starts at 1
+	Phase    Phase
+	Actions  [2]int // Plan: each player's actions left
+	Priority int    // Battle: who acts now
+	Stack    []Item // Battle: waiting to resolve, last in first
+	Winner   int    // -1 while the duel is on, or Tie
+	Log      []string
+	lost     [2]bool
+	passes   int // Battle: passes in a row; two end the battle
+	rng      *rand.Rand
 }
 
 func Name(p int) string { return fmt.Sprintf("Player %d", p+1) }
 
 // New shuffles both decks and deals the opening hands.
 func New(deck0, deck1 []*CardDef, rng *rand.Rand) *Duel {
-	d := &Duel{Turn: 1, Winner: -1, Actions: [2]int{MaxActions, MaxActions}, Responder: -1, rng: rng}
+	d := &Duel{Turn: 1, Winner: -1, Actions: [2]int{MaxActions, MaxActions}, rng: rng}
 	for i, deck := range [][]*CardDef{deck0, deck1} {
 		deck = append([]*CardDef(nil), deck...)
 		rng.Shuffle(len(deck), func(a, b int) { deck[a], deck[b] = deck[b], deck[a] })
@@ -478,12 +488,12 @@ func (d *Duel) reveal() {
 		}
 	}
 	d.passes = 0
-	d.move(d.First())
+	d.give(d.First())
 }
 
 func (d *Duel) resolveSpell(me int, s *SpellSlot) {
 	c, opp := s.Card, 1-me
-	d.logf("%s casts %s.", Name(me), c.Name)
+	d.logf("%s's %s resolves.", Name(me), c.Name)
 	switch c.Effect {
 	case UnitATK5, UnitHP5:
 		u := d.P[me].Units[s.Target]
@@ -554,59 +564,76 @@ func (d *Duel) TrapsReady(p int) []int {
 	return zs
 }
 
-// move hands the move to p. A player with nothing to do passes at once.
-func (d *Duel) move(p int) {
-	d.Attacker, d.Responder, d.Pending = p, -1, nil
-	if d.canMove(p) {
-		return
+// --- Battle. Whoever has Priority acts: declare an attack, cast a spell or activate a trap, or
+// pass. Each one goes on the Stack and hands Priority to the opponent, who may respond.
+
+// give hands Priority to p. A player with nothing to do passes at once.
+func (d *Duel) give(p int) {
+	d.Priority = p
+	if !d.canAct(p) {
+		d.pass()
 	}
-	d.pass()
 }
 
-// canMove reports whether p has a unit that can attack or a spell they can cast.
-func (d *Duel) canMove(p int) bool {
+// canAct reports whether p has a unit that can attack, a spell they can cast, or a trap that can
+// answer an attack on the Stack.
+func (d *Duel) canAct(p int) bool {
 	for z := range Zones {
 		if d.ready(p, z) == nil {
 			return true
 		}
 	}
-	return d.castable(p)
+	return d.castable(p) || len(d.TrapsReady(p)) > 0 && d.TrapTarget(p) >= 0
 }
 
-// moved ends the Attacker's move, and the other player is up.
-func (d *Duel) moved() {
-	if d.settle() {
+// pushed puts it on the Stack, and the opponent may respond.
+func (d *Duel) pushed(it Item) {
+	d.Stack = append(d.Stack, it)
+	d.passes = 0
+	d.give(1 - d.Priority)
+}
+
+// pass lets the Stack resolve, after which the passer keeps Priority; with nothing on the Stack it
+// hands Priority over, and the battle ends once both players pass in a row.
+func (d *Duel) pass() {
+	if len(d.Stack) > 0 {
+		d.resolveStack()
+		if d.settle() {
+			return
+		}
+		d.passes = 0
+		d.give(d.Priority)
 		return
 	}
-	d.passes = 0
-	d.move(1 - d.Attacker)
-}
-
-func (d *Duel) pass() {
 	d.passes++
 	if d.passes >= 2 {
 		d.endTurn()
 		return
 	}
-	d.move(1 - d.Attacker)
+	d.give(1 - d.Priority)
 }
 
-// Pass has the Attacker do nothing this move. The battle ends once both players pass in a row.
+// Pass has the Priority player do nothing. Anything on the Stack resolves, and they keep Priority;
+// with nothing on it, the opponent gets Priority.
 func (d *Duel) Pass() error {
-	if err := d.attacking(); err != nil {
+	if err := d.acting(); err != nil {
 		return err
 	}
-	d.logf("%s passes.", Name(d.Attacker))
+	if len(d.Stack) > 0 {
+		d.logf("%s lets it resolve.", Name(d.Priority))
+	} else {
+		d.logf("%s passes.", Name(d.Priority))
+	}
 	d.pass()
 	return nil
 }
 
-func (d *Duel) attacking() error {
+func (d *Duel) acting() error {
 	if d.Winner >= 0 {
 		return errors.New("the duel is over")
 	}
-	if d.Phase != Battle || d.Responder >= 0 {
-		return errors.New("only on your move in battle")
+	if d.Phase != Battle {
+		return errors.New("only in battle")
 	}
 	return nil
 }
@@ -633,61 +660,99 @@ func (d *Duel) ready(p, zone int) error {
 	return nil
 }
 
-// DeclareAttack has the Attacker's unit in zone attack target, a unit zone of the opponent's, or
-// -1 for their Headquarters, which is only allowed while they have no units. It resolves at
-// once, unless the defender has a trap to answer with first.
-func (d *Duel) DeclareAttack(zone, target int) error {
-	if err := d.attacking(); err != nil {
+// checkAttack reports why the Priority player's attack a can't be declared, or nil.
+func (d *Duel) checkAttack(a Attack) error {
+	if err := d.ready(d.Priority, a.Attacker); err != nil {
 		return err
 	}
-	if err := d.ready(d.Attacker, zone); err != nil {
-		return err
-	}
-	opp := 1 - d.Attacker
-	if target == -1 {
-		if d.HasUnits(opp) {
-			return errors.New("can't attack the Headquarters while the opponent has units")
-		}
-	} else if target < 0 || target >= Zones || d.P[opp].Units[target] == nil {
+	opp := d.P[1-d.Priority]
+	switch {
+	case a.Target == -1 && d.HasUnits(1-d.Priority):
+		return errors.New("can't attack the Headquarters while the opponent has units")
+	case a.Target == -1:
+	case a.Building && d.HasUnits(1-d.Priority):
+		return errors.New("can't attack buildings while the opponent has units")
+	case a.Building && (a.Target < 0 || a.Target >= Zones || opp.Buildings[a.Target] == nil):
+		return errors.New("no building to attack there")
+	case !a.Building && (a.Target < 0 || a.Target >= Zones || opp.Units[a.Target] == nil):
 		return errors.New("no unit to attack there")
 	}
-	d.launch(Attack{Attacker: zone, Target: target})
 	return nil
 }
 
-// DeclareBuildingAttack has the Attacker's unit in zone attack the opponent's building in
-// target, which is only allowed while they have no units. The Headquarters zone means the
-// Headquarters, as DeclareAttack(zone, -1).
+// DeclareAttack has the Priority player's unit in zone declare an attack on target, a unit zone
+// of the opponent's, or -1 for their Headquarters, which is only allowed while they have no units.
+// Anything already on the Stack resolves first. The attack goes on the Stack, and the opponent
+// may respond.
+func (d *Duel) DeclareAttack(zone, target int) error {
+	return d.declare(Attack{Attacker: zone, Target: target})
+}
+
+// DeclareBuildingAttack is DeclareAttack on the opponent's building in target, which is only
+// allowed while they have no units. The Headquarters zone means the Headquarters.
 func (d *Duel) DeclareBuildingAttack(zone, target int) error {
 	if target == HQZone {
 		return d.DeclareAttack(zone, -1)
 	}
-	if err := d.attacking(); err != nil {
+	return d.declare(Attack{Attacker: zone, Target: target, Building: true})
+}
+
+func (d *Duel) declare(a Attack) error {
+	if err := d.acting(); err != nil {
 		return err
 	}
-	if err := d.ready(d.Attacker, zone); err != nil {
+	if err := d.checkAttack(a); err != nil {
 		return err
 	}
-	opp := 1 - d.Attacker
-	if d.HasUnits(opp) {
-		return errors.New("can't attack buildings while the opponent has units")
+	if len(d.Stack) > 0 {
+		d.resolveStack()
+		if d.settle() {
+			return nil
+		}
+		// what resolved may have taken the attacker or its target
+		if err := d.checkAttack(a); err != nil {
+			d.logf("%s can't make that attack after all: %v.", Name(d.Priority), err)
+			d.passes = 0
+			d.give(d.Priority)
+			return nil
+		}
 	}
-	if target < 0 || target >= Zones || d.P[opp].Buildings[target] == nil {
-		return errors.New("no building to attack there")
-	}
-	d.launch(Attack{Attacker: zone, Target: target, Building: true})
+	p := d.Priority
+	u := d.P[p].Units[a.Attacker]
+	u.Attacked = true
+	d.logf("%s's %s declares an attack on %s.", Name(p), u.Card.Name, d.targetName(p, a))
+	d.pushed(Item{Player: p, Attack: &a})
 	return nil
 }
 
-// launch makes attack a. If the defender has a trap ready, they become the Responder and may
-// answer it first.
-func (d *Duel) launch(a Attack) {
-	d.P[d.Attacker].Units[a.Attacker].Attacked = true
-	if def := 1 - d.Attacker; len(d.TrapsReady(def)) > 0 {
-		d.Responder, d.Pending = def, &a
-		return
+// targetName names what attack a by p's unit is aimed at.
+func (d *Duel) targetName(p int, a Attack) string {
+	opp := d.P[1-p]
+	switch {
+	case a.Target == -1:
+		return Name(1-p) + "'s Headquarters"
+	case a.Building && opp.Buildings[a.Target] != nil:
+		return Name(1-p) + "'s " + opp.Buildings[a.Target].Card.Name
+	case !a.Building && opp.Units[a.Target] != nil:
+		return Name(1-p) + "'s " + opp.Units[a.Target].Card.Name
 	}
-	d.strike(a)
+	return "nothing"
+}
+
+// Describe says what it is, for display.
+func (d *Duel) Describe(it Item) string {
+	if it.Attack != nil {
+		u := d.P[it.Player].Units[it.Attack.Attacker]
+		if u == nil {
+			return Name(it.Player) + ": an attack whose attacker is gone"
+		}
+		s := fmt.Sprintf("%s: %s attacks %s", Name(it.Player), u.Card.Name, d.targetName(it.Player, *it.Attack))
+		if it.Negated {
+			s += " (negated)"
+		}
+		return s
+	}
+	return Name(it.Player) + ": " + it.Spell.Card.Name
 }
 
 // castable reports whether p can cast a spell in battle: one in hand they can pay for, or one
@@ -706,13 +771,14 @@ func (d *Duel) castable(p int) bool {
 	return false
 }
 
-// BattleCast has the Attacker cast a spell from their hand as their move, paying for it with the
-// actions they have left. It resolves at once. target works as in CastSpell.
+// BattleCast has the Priority player cast a spell from their hand, paying for it with the
+// actions they have left. It goes on the Stack, and the opponent may respond. target works as in
+// CastSpell.
 func (d *Duel) BattleCast(hand, target int) error {
-	if err := d.attacking(); err != nil {
+	if err := d.acting(); err != nil {
 		return err
 	}
-	p := d.Attacker
+	p := d.Priority
 	c, err := d.handCard(p, hand, Spell)
 	if err != nil {
 		return err
@@ -723,18 +789,18 @@ func (d *Duel) BattleCast(hand, target int) error {
 	if err := d.play(p, hand, c); err != nil {
 		return err
 	}
-	d.resolveSpell(p, &SpellSlot{Card: c, Turn: d.Turn, Cast: true, Target: target})
-	d.moved()
+	d.logf("%s casts %s.", Name(p), c.Name)
+	d.pushed(Item{Player: p, Spell: &SpellSlot{Card: c, Turn: d.Turn, Cast: true, Target: target}})
 	return nil
 }
 
-// BattleCastSet has the Attacker cast a spell they set on an earlier turn as their move. It
-// resolves at once. target works as in CastSpell.
+// BattleCastSet has the Priority player cast a spell they set on an earlier turn. It goes on the
+// Stack, and the opponent may respond. target works as in CastSpell.
 func (d *Duel) BattleCastSet(zone, target int) error {
-	if err := d.attacking(); err != nil {
+	if err := d.acting(); err != nil {
 		return err
 	}
-	p := d.Attacker
+	p := d.Priority
 	pl := d.P[p]
 	if zone < 0 || zone >= Zones || pl.Spells[zone] == nil {
 		return errors.New("no card there")
@@ -742,7 +808,7 @@ func (d *Duel) BattleCastSet(zone, target int) error {
 	s := pl.Spells[zone]
 	switch {
 	case s.Card.Kind != Spell:
-		return errors.New("traps are activated when your opponent attacks")
+		return errors.New("activate a trap instead")
 	case s.Turn == d.Turn:
 		return errors.New("it was set this turn")
 	}
@@ -751,57 +817,85 @@ func (d *Duel) BattleCastSet(zone, target int) error {
 	}
 	pl.Spells[zone] = nil
 	s.Target = target
-	d.resolveSpell(p, s)
-	d.moved()
+	d.logf("%s casts %s.", Name(p), s.Card.Name)
+	d.pushed(Item{Player: p, Spell: s})
 	return nil
 }
 
-func (d *Duel) responding() error {
-	if d.Winner >= 0 {
-		return errors.New("the duel is over")
+// TrapTarget is the Stack index of the attack p's trap would answer: the opponent's latest one
+// that isn't negated, or -1.
+func (d *Duel) TrapTarget(p int) int {
+	for i := len(d.Stack) - 1; i >= 0; i-- {
+		if it := d.Stack[i]; it.Player != p && it.Attack != nil && !it.Negated {
+			return i
+		}
 	}
-	if d.Phase != Battle || d.Responder < 0 {
-		return errors.New("only while answering an attack")
-	}
-	return nil
+	return -1
 }
 
-// Respond activates the Responder's trap in the given spell zone against the Pending attack,
-// which then doesn't happen.
-func (d *Duel) Respond(zone int) error {
-	if err := d.responding(); err != nil {
+// ActivateTrap has the Priority player activate their trap in the given spell zone against the
+// opponent's latest attack on the Stack. It goes on the Stack, and the opponent may respond.
+func (d *Duel) ActivateTrap(zone int) error {
+	if err := d.acting(); err != nil {
 		return err
 	}
-	me, opp := d.Responder, 1-d.Responder
+	p := d.Priority
 	ok := false
-	for _, z := range d.TrapsReady(me) {
+	for _, z := range d.TrapsReady(p) {
 		ok = ok || z == zone
 	}
 	if !ok {
 		return errors.New("that trap can't be activated")
 	}
-	c := d.P[me].Spells[zone].Card
-	d.P[me].Spells[zone] = nil
-	d.P[me].Grave = append(d.P[me].Grave, c)
-	d.logf("%s activates %s!", Name(me), c.Name)
-	switch c.Effect {
-	case DestroyAttacker:
-		d.destroyUnit(opp, d.Pending.Attacker)
-	case NegateAttack:
-		d.logf("%s's attacks are negated this turn.", Name(opp))
-		d.P[opp].Negated = true
+	i := d.TrapTarget(p)
+	if i < 0 {
+		return errors.New("traps answer an attack: there's none to answer")
 	}
-	d.moved()
+	s := d.P[p].Spells[zone]
+	d.P[p].Spells[zone] = nil
+	s.Target = i
+	d.logf("%s activates %s!", Name(p), s.Card.Name)
+	d.pushed(Item{Player: p, Spell: s})
 	return nil
 }
 
-// EndResponse is the Responder letting the Pending attack through. It resolves.
-func (d *Duel) EndResponse() error {
-	if err := d.responding(); err != nil {
-		return err
+// resolveStack resolves everything on the Stack, last in first, until it's empty or someone has
+// lost.
+func (d *Duel) resolveStack() {
+	for len(d.Stack) > 0 && !d.lost[0] && !d.lost[1] {
+		it := d.Stack[len(d.Stack)-1]
+		d.Stack = d.Stack[:len(d.Stack)-1]
+		switch {
+		case it.Negated:
+			d.logf("%s's attack is negated.", Name(it.Player))
+		case it.Attack != nil:
+			d.strike(it.Player, *it.Attack)
+		case it.Spell.Card.Kind == Trap:
+			d.resolveTrap(it.Player, it.Spell)
+		default:
+			d.resolveSpell(it.Player, it.Spell)
+		}
 	}
-	d.strike(*d.Pending)
-	return nil
+	d.Stack = nil
+}
+
+// resolveTrap resolves p's trap s against the attack at Stack index s.Target.
+func (d *Duel) resolveTrap(p int, s *SpellSlot) {
+	opp := 1 - p
+	d.P[p].Grave = append(d.P[p].Grave, s.Card)
+	a := d.Stack[s.Target]
+	switch s.Card.Effect {
+	case DestroyAttacker:
+		if d.P[opp].Units[a.Attack.Attacker] == nil {
+			d.logf("%s: the attacker is already gone.", s.Card.Name)
+			return
+		}
+		d.destroyUnit(opp, a.Attack.Attacker)
+	case NegateAttack:
+		d.logf("%s: %s's attacks are negated this turn.", s.Card.Name, Name(opp))
+		d.Stack[s.Target].Negated = true
+		d.P[opp].Negated = true
+	}
 }
 
 // checkDamage destroys p's unit in zone if the damage on it has reached its HP.
@@ -813,10 +907,13 @@ func (d *Duel) checkDamage(p, zone int) {
 	}
 }
 
-// strike resolves the Attacker's attack a, and ends their move.
-func (d *Duel) strike(a Attack) {
-	defer d.moved()
-	me, opp := d.Attacker, 1-d.Attacker
+// strike resolves p's attack a.
+func (d *Duel) strike(me int, a Attack) {
+	opp := 1 - me
+	if d.P[me].Units[a.Attacker] == nil {
+		d.logf("%s's attack fizzles: the attacker is gone.", Name(me))
+		return
+	}
 	name := d.P[me].Units[a.Attacker].Card.Name
 	atk := d.ATK(me, a.Attacker)
 	if a.Target == -1 {
@@ -827,6 +924,10 @@ func (d *Duel) strike(a Attack) {
 	if a.Building {
 		// buildings don't strike back, and their damage stays
 		b := d.P[opp].Buildings[a.Target]
+		if b == nil {
+			d.logf("%s's target is gone.", name)
+			return
+		}
 		b.HP = max(0, b.HP-atk)
 		d.logf("%s attacks %s's %s: %d damage (%d left).", name, Name(opp), b.Card.Name, atk, b.HP)
 		if b.HP == 0 {
@@ -835,6 +936,10 @@ func (d *Duel) strike(a Attack) {
 		return
 	}
 	t := d.P[opp].Units[a.Target]
+	if t == nil {
+		d.logf("%s's target is gone.", name)
+		return
+	}
 	d.logf("%s attacks %s.", name, t.Card.Name)
 	// the target doesn't strike back, and nothing carries over to the Headquarters
 	t.Damage += atk
@@ -856,7 +961,7 @@ func (d *Duel) endTurn() {
 		}
 	}
 	d.Turn++
-	d.Phase, d.Actions, d.Responder, d.Pending = Plan, [2]int{MaxActions, MaxActions}, -1, nil
+	d.Phase, d.Actions, d.Stack = Plan, [2]int{MaxActions, MaxActions}, nil
 	d.logf("— Turn %d —", d.Turn)
 	for p := range 2 {
 		if n := d.count(p, Regen3); n > 0 {

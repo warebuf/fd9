@@ -141,7 +141,7 @@ type Game struct {
 	hover   *spot
 	buttons []button
 	play    func()                 // Space: the selected card's main action
-	next    func()                 // Enter: end the plan / attacks / response
+	next    func()                 // Enter: end the plan, or pass
 	castOn  func(target int) error // modeTarget: casts the selected spell on a unit zone
 }
 
@@ -150,16 +150,12 @@ func newGame() *Game {
 	return &Game{d: d}
 }
 
-// actor is the player acting now in battle: the defender choosing traps, else the attacker. While
-// planning both players act, and it is -1.
+// actor is the player with priority in battle. While planning both players act, and it is -1.
 func (g *Game) actor() int {
-	switch {
-	case g.d.Phase == duel.Plan:
+	if g.d.Phase == duel.Plan {
 		return -1
-	case g.d.Responder >= 0:
-		return g.d.Responder
 	}
-	return g.d.Attacker
+	return g.d.Priority
 }
 
 func (g *Game) reset() {
@@ -288,13 +284,6 @@ func (g *Game) makeButtons() {
 		return
 	}
 	v := g.actor()
-	if d.Phase == duel.Battle && d.Responder >= 0 {
-		if s := g.sel; s != nil && s.row == rowSpells && contains(d.TrapsReady(v), s.idx) {
-			play("Activate "+g.card(*s).Name, func() { g.act(d.Respond(s.idx)) })
-		}
-		end("Let it through", func() { g.act(d.EndResponse()) })
-		return
-	}
 	if g.mode == modeTarget {
 		add("Cancel  [Esc]", g.reset)
 		return
@@ -321,11 +310,17 @@ func (g *Game) makeButtons() {
 				play("Cast", func() { cast(c, func(t int) error { return d.BattleCast(s.idx, t) }) })
 			case s.row == rowSpells && c.Kind == duel.Spell && d.P[v].Spells[s.idx].Turn < d.Turn:
 				play("Cast", func() { cast(c, func(t int) error { return d.BattleCastSet(s.idx, t) }) })
+			case s.row == rowSpells && contains(d.TrapsReady(v), s.idx) && d.TrapTarget(v) >= 0:
+				play("Activate", func() { g.act(d.ActivateTrap(s.idx)) })
 			case s.row == rowUnits && !d.P[v].Units[s.idx].Attacked:
 				play("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit, or a building if they have none, to attack." })
 			}
 		}
-		end("Pass", func() { g.act(d.Pass()) })
+		if len(d.Stack) > 0 {
+			end("Let it resolve", func() { g.act(d.Pass()) })
+		} else {
+			end("Pass", func() { g.act(d.Pass()) })
+		}
 		return
 	}
 	if s := g.sel; s != nil {
@@ -395,15 +390,13 @@ func (g *Game) clickBoard(s *spot) {
 		return
 	}
 	g.msg = ""
-	// planning: any card of either player's that can do something; in battle: the attacker's
-	// units and spells, or the defender's set cards
+	// planning: any card of either player's that can do something; in battle: the priority
+	// player's units, spells and traps
 	ok := s != nil
 	switch {
 	case !ok:
 	case d.Phase == duel.Plan:
 		ok = s.row != rowBuildings || g.card(*s).Effect == duel.StoreCharge
-	case d.Responder >= 0:
-		ok = s.player == v && s.row == rowSpells
 	default:
 		ok = s.player == v && (s.row == rowUnits || s.row == rowHand && g.card(*s).Kind == duel.Spell || s.row == rowSpells)
 	}
@@ -472,11 +465,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	// phase band
 	status := fmt.Sprintf("Turn %d · %s first", d.Turn, duel.Name(d.First()))
-	switch {
-	case d.Phase == duel.Battle && d.Responder >= 0:
-		status = fmt.Sprintf("Turn %d · %s has priority", d.Turn, duel.Name(d.Responder))
-	case d.Phase == duel.Battle:
-		status = fmt.Sprintf("Turn %d · %s has priority", d.Turn, duel.Name(d.Attacker))
+	if d.Phase == duel.Battle {
+		status = fmt.Sprintf("Turn %d · %s has priority", d.Turn, duel.Name(d.Priority))
 	}
 	drawText(screen, status, faceMid, boardX, bandY+8, colText)
 	for i, ph := range []duel.Phase{duel.Plan, duel.Battle} {
@@ -497,23 +487,31 @@ func drawBack(screen *ebiten.Image, r rect) {
 	vector.StrokeRect(screen, r.x+5, r.y+5, r.w-10, r.h-10, 2, color.RGBA{140, 95, 60, 255}, false)
 }
 
-// drawAttacks draws a line for the attack waiting on the defender's answer.
+// drawAttacks draws a line for each attack on the stack whose attacker and target are still there.
 func (g *Game) drawAttacks(screen *ebiten.Image) {
 	d := g.d
-	a := d.Pending
-	if a == nil {
-		return
+	for _, it := range d.Stack {
+		a, p := it.Attack, it.Player
+		if a == nil || d.P[p].Units[a.Attacker] == nil {
+			continue
+		}
+		to := spot{1 - p, rowUnits, a.Target}
+		switch {
+		case a.Target == -1:
+			to = spot{1 - p, rowBuildings, duel.HQZone}
+		case a.Building:
+			to = spot{1 - p, rowBuildings, a.Target}
+		}
+		if to.row == rowUnits && d.P[1-p].Units[to.idx] == nil || to.row == rowBuildings && d.P[1-p].Buildings[to.idx] == nil {
+			continue
+		}
+		col := colTarget
+		if it.Negated {
+			col = colDim
+		}
+		from, tr := g.cardRect(spot{p, rowUnits, a.Attacker}), g.cardRect(to)
+		vector.StrokeLine(screen, from.x+from.w/2, from.y+from.h/2, tr.x+tr.w/2, tr.y+tr.h/2, 3, col, false)
 	}
-	p := d.Attacker
-	from := g.cardRect(spot{p, rowUnits, a.Attacker})
-	to := g.cardRect(spot{1 - p, rowUnits, a.Target})
-	switch {
-	case a.Target == -1:
-		to = g.cardRect(spot{1 - p, rowBuildings, duel.HQZone})
-	case a.Building:
-		to = g.cardRect(spot{1 - p, rowBuildings, a.Target})
-	}
-	vector.StrokeLine(screen, from.x+from.w/2, from.y+from.h/2, to.x+to.w/2, to.y+to.h/2, 3, colTarget, false)
 }
 
 func (g *Game) drawSide(screen *ebiten.Image, p int) {
@@ -682,8 +680,8 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		msg, col = "It's a draw!", colSelect
 	case d.Winner >= 0:
 		msg, col = duel.Name(d.Winner)+" wins!", colSelect
-	case d.Phase == duel.Battle && d.Responder >= 0 && msg == "":
-		msg, col = "Activate a set trap, or let the attack through.", colSelect
+	case d.Phase == duel.Battle && len(d.Stack) > 0 && msg == "":
+		msg, col = "Respond with a spell, trap or attack, or let it resolve.", colSelect
 	case d.Phase == duel.Battle && msg == "":
 		msg, col = "Attack with one unit, cast a spell, or pass.", colSelect
 	case g.mode != modeIdle:
@@ -699,6 +697,16 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 		vector.FillRect(screen, b.r.x, b.r.y, b.r.w, b.r.h, c, false)
 		drawText(screen, b.label, faceMid, b.r.x+10, b.r.y+8, colText)
+	}
+
+	// the stack, top first: battle has at most two buttons above it
+	if len(d.Stack) > 0 {
+		y := float32(250 + 3*40)
+		drawText(screen, "STACK (top resolves first)", faceSmall, panelX, y, colSelect)
+		for i := len(d.Stack) - 1; i >= 0 && y < 470; i-- {
+			y += 18
+			drawText(screen, d.Describe(d.Stack[i]), faceSmall, panelX, y, colText)
+		}
 	}
 
 	// log, newest at the bottom
