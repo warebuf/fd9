@@ -55,8 +55,11 @@ type CardDef struct {
 func (c *CardDef) Targeted() bool { return c.Effect == UnitATK5 || c.Effect == UnitHP5 }
 
 var (
-	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, HP: 5, Text: "Holds the line."}
-	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 10, HP: 10, Text: "Breaks the line."}
+	Soldier      = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, HP: 5, Text: "Holds the line."}
+	Knight       = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 10, HP: 10, Text: "Breaks the line."}
+	Shieldbearer = &CardDef{Name: "Shieldbearer", Kind: Unit, Cost: 1, ATK: 0, HP: 10, Text: "Takes the hit."}
+	Sentinel     = &CardDef{Name: "Sentinel", Kind: Unit, Cost: 2, ATK: 5, HP: 15, Text: "Stands watch."}
+	Bulwark      = &CardDef{Name: "Bulwark", Kind: Unit, Cost: 2, ATK: 0, HP: 20, Text: "Nothing gets through."}
 
 	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
 	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitHP3, Text: "Your units gain 3 HP."}
@@ -66,14 +69,14 @@ var (
 	// Headquarters is not in any deck: each player starts with one in the middle building zone.
 	Headquarters = &CardDef{Name: "Headquarters", Kind: Building, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Can't be destroyed by card effects."}
 
-	SecondWind  = &CardDef{Name: "Second Wind", Kind: Spell, Cost: 1, Effect: Heal10, Text: "Repair your Headquarters by 10."}
-	Fireball    = &CardDef{Name: "Fireball", Kind: Spell, Cost: 1, Effect: Burn8, Text: "Deal 8 damage to your opponent's Headquarters."}
-	Insight     = &CardDef{Name: "Insight", Kind: Spell, Cost: 1, Effect: DrawNext2, Text: "Next turn, draw 2 extra cards."}
-	Thunderclap = &CardDef{Name: "Thunderclap", Kind: Spell, Cost: 2, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
-	Cataclysm   = &CardDef{Name: "Cataclysm", Kind: Spell, Cost: 2, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
-	Sharpen     = &CardDef{Name: "Sharpen", Kind: Spell, Cost: 1, Effect: UnitATK5, Text: "Give one of your units +5 ATK for good."}
-	Fortify     = &CardDef{Name: "Fortify", Kind: Spell, Cost: 1, Effect: UnitHP5, Text: "Give one of your units +5 HP for good."}
-	Earthquake  = &CardDef{Name: "Earthquake", Kind: Spell, Cost: 2, Effect: DestroyOpponentBuildings, Text: "Destroy all buildings your opponent controls, except Headquarters."}
+	SecondWind  = &CardDef{Name: "Second Wind", Kind: Spell, Effect: Heal10, Text: "Repair your Headquarters by 10."}
+	Fireball    = &CardDef{Name: "Fireball", Kind: Spell, Effect: Burn8, Text: "Deal 8 damage to your opponent's Headquarters."}
+	Insight     = &CardDef{Name: "Insight", Kind: Spell, Effect: DrawNext2, Text: "Next turn, draw 2 extra cards."}
+	Thunderclap = &CardDef{Name: "Thunderclap", Kind: Spell, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
+	Cataclysm   = &CardDef{Name: "Cataclysm", Kind: Spell, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
+	Sharpen     = &CardDef{Name: "Sharpen", Kind: Spell, Effect: UnitATK5, Text: "Give one of your units +5 ATK for good."}
+	Fortify     = &CardDef{Name: "Fortify", Kind: Spell, Effect: UnitHP5, Text: "Give one of your units +5 HP for good."}
+	Earthquake  = &CardDef{Name: "Earthquake", Kind: Spell, Effect: DestroyOpponentBuildings, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
 	SpikePit    = &CardDef{Name: "Spike Pit", Kind: Trap, Cost: 1, Effect: DestroyAttacker, Text: "When your opponent attacks: destroy the attacking unit."}
 	SmokeScreen = &CardDef{Name: "Smoke Screen", Kind: Trap, Cost: 1, Effect: NegateAttack, Text: "When your opponent attacks: negate the attack. Their units can't attack for the rest of the turn."}
@@ -83,10 +86,10 @@ var starter = []struct {
 	c *CardDef
 	n int
 }{
-	{Soldier, 6}, {Knight, 5}, {Battery, 2}, {Sharpen, 1}, {Fortify, 1},
+	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Battery, 2}, {Sharpen, 1}, {Fortify, 1},
 }
 
-// StarterDeck returns a fresh, unshuffled 15-card deck.
+// StarterDeck returns a fresh, unshuffled 18-card deck.
 func StarterDeck() []*CardDef {
 	var deck []*CardDef
 	for _, e := range starter {

@@ -55,7 +55,7 @@ func TestNew(t *testing.T) {
 	d := New(StarterDeck(), StarterDeck(), rand.New(rand.NewPCG(1, 2)))
 	for p := range 2 {
 		pl := d.P[p]
-		if len(pl.Hand) != HandSize || len(pl.Deck) != 15-HandSize || pl.HQ != StartHQ || pl.Buildings[HQZone].Card != Headquarters {
+		if len(pl.Hand) != HandSize || len(pl.Deck) != len(StarterDeck())-HandSize || pl.HQ != StartHQ || pl.Buildings[HQZone].Card != Headquarters {
 			t.Fatalf("player %d: hand %d deck %d HQ %d", p, len(pl.Hand), len(pl.Deck), pl.HQ)
 		}
 	}
@@ -124,15 +124,15 @@ func TestMovesAlternate(t *testing.T) {
 		place(d, 1, z, Soldier, FaceUpAttack)
 	}
 	must(t, d.EndPlan())
-	must(t, d.DeclareAttack(0, 0)) // they trade at once
-	if d.P[0].Units[0] != nil || d.P[1].Units[0] != nil || d.Attacker != 1 {
+	must(t, d.DeclareAttack(0, 0)) // resolves at once; the target doesn't strike back
+	if d.P[0].Units[0] == nil || d.P[0].Units[0].Damage != 0 || d.P[1].Units[0] != nil || d.Attacker != 1 {
 		t.Fatalf("units %v / %v attacker %d", d.P[0].Units, d.P[1].Units, d.Attacker)
 	}
 	if err := d.DeclareAttack(0, 1); err == nil {
 		t.Fatal("attacked from an empty zone")
 	}
 	must(t, d.DeclareAttack(1, 1)) // Player 2's move; then nobody can do anything
-	if d.HasUnits(0) || d.HasUnits(1) || d.Turn != 4 || d.Phase != Plan {
+	if d.P[0].Units[0] == nil || d.P[0].Units[1] != nil || d.P[1].Units[1] == nil || d.Turn != 4 || d.Phase != Plan {
 		t.Fatalf("turn %d phase %v units %v / %v", d.Turn, d.Phase, d.P[0].Units, d.P[1].Units)
 	}
 }
@@ -163,8 +163,8 @@ func TestPassThenMove(t *testing.T) {
 	if d.Phase != Battle || d.Attacker != 0 || d.P[0].Units[0].Damage != 5 {
 		t.Fatalf("phase %v attacker %d", d.Phase, d.Attacker)
 	}
-	must(t, d.DeclareAttack(0, 1)) // 5 + 5 brings the Knight down, and the Soldier with it
-	if d.HasUnits(0) || d.HasUnits(1) || d.Turn != 4 {
+	must(t, d.DeclareAttack(0, 1))
+	if d.P[0].Units[0] == nil || d.P[1].Units[0] == nil || d.P[1].Units[1] != nil || d.Turn != 4 {
 		t.Fatalf("units %v / %v turn %d", d.P[0].Units, d.P[1].Units, d.Turn)
 	}
 }
@@ -193,9 +193,9 @@ func TestAttackIntoDefense(t *testing.T) {
 	place(d, 0, 0, Soldier, FaceUpAttack)
 	place(d, 1, 0, Knight, FaceUpDefense)
 	must(t, d.EndPlan())
-	must(t, d.DeclareAttack(0, 0)) // 5 into a 10/10: the knight survives and kills the soldier
+	must(t, d.DeclareAttack(0, 0)) // 5 into a 10 HP Knight: it survives
 	k := d.P[1].Units[0]
-	if k.Pos != FaceUpDefense || !logged(d, "Knight has 5 damage") || d.P[0].Units[0] != nil || d.P[0].HQ != StartHQ {
+	if k.Pos != FaceUpDefense || !logged(d, "Knight has 5 damage") || d.P[0].Units[0] == nil || d.P[0].HQ != StartHQ {
 		t.Fatalf("knight %v soldier %v HQ %d", k, d.P[0].Units[0], d.P[0].HQ)
 	}
 }
@@ -208,8 +208,8 @@ func TestDamageAddsUpAndWearsOff(t *testing.T) {
 	place(d, 1, 1, Knight, FaceUpDefense)
 	must(t, d.EndPlan())
 	must(t, d.DeclareAttack(0, 0))
-	must(t, d.DeclareAttack(1, 0)) // 5 + 5 brings down a 10/10
-	if d.HasUnits(0) || d.P[1].Units[0] != nil {
+	must(t, d.DeclareAttack(1, 0)) // 5 + 5 brings down a 10 HP Knight
+	if d.P[0].Units[0] == nil || d.P[0].Units[1] == nil || d.P[1].Units[0] != nil {
 		t.Fatalf("units %v / %v", d.P[0].Units, d.P[1].Units)
 	}
 
@@ -431,11 +431,11 @@ func TestBuffSpells(t *testing.T) {
 func TestBuffOnNewUnit(t *testing.T) {
 	d := newTest(t, []*CardDef{Soldier, Sharpen}, []*CardDef{Knight})
 	must(t, d.Summon(0, 0))
-	must(t, d.CastSpell(0, 0, 0)) // on the Soldier summoned this turn: 10/5
+	must(t, d.CastSpell(0, 0, 0)) // on the Soldier summoned this turn: ATK 10
 	must(t, d.Summon(1, 0))
 	must(t, d.EndPlan())
-	must(t, d.DeclareAttack(0, 0)) // into a 10/10: they trade
-	if d.P[0].Units[0] != nil || d.P[1].Units[0] != nil {
+	must(t, d.DeclareAttack(0, 0)) // enough to bring down a 10 HP Knight
+	if d.P[0].Units[0] == nil || d.P[1].Units[0] != nil {
 		t.Fatalf("units %v / %v", d.P[0].Units, d.P[1].Units)
 	}
 }
@@ -453,7 +453,8 @@ func TestBuffTargetGone(t *testing.T) {
 }
 
 func TestBattleCast(t *testing.T) {
-	d := newTest(t, []*CardDef{Thunderclap, Sharpen}, nil)
+	costly := &CardDef{Name: "Costly", Kind: Spell, Cost: MaxActions + 1, Effect: Burn8}
+	d := newTest(t, []*CardDef{Thunderclap, costly}, nil)
 	place(d, 0, 0, Soldier, FaceUpAttack)
 	place(d, 1, 0, Knight, FaceUpAttack)
 	must(t, d.EndPlan())
@@ -461,11 +462,11 @@ func TestBattleCast(t *testing.T) {
 		t.Fatal("attacked the Headquarters past a unit")
 	}
 	must(t, d.BattleCast(0, -1)) // Thunderclap clears the way
-	if d.P[1].Units[0] != nil || d.Actions[0] != 0 {
+	if d.P[1].Units[0] != nil || d.Actions[0] != MaxActions {
 		t.Fatalf("knight %v actions %d", d.P[1].Units[0], d.Actions[0])
 	}
-	if err := d.BattleCast(0, 0); err == nil {
-		t.Fatal("cast Sharpen with no actions left")
+	if err := d.BattleCast(0, -1); err == nil {
+		t.Fatal("cast a spell without the actions for it")
 	}
 	must(t, d.DeclareAttack(0, -1))
 	if d.P[1].HQ != StartHQ-5 {

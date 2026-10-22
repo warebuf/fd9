@@ -474,9 +474,9 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	status := fmt.Sprintf("Turn %d · %s first", d.Turn, duel.Name(d.First()))
 	switch {
 	case d.Phase == duel.Battle && d.Responder >= 0:
-		status = fmt.Sprintf("Turn %d · %s answers", d.Turn, duel.Name(d.Responder))
+		status = fmt.Sprintf("Turn %d · %s has priority", d.Turn, duel.Name(d.Responder))
 	case d.Phase == duel.Battle:
-		status = fmt.Sprintf("Turn %d · %s's move", d.Turn, duel.Name(d.Attacker))
+		status = fmt.Sprintf("Turn %d · %s has priority", d.Turn, duel.Name(d.Attacker))
 	}
 	drawText(screen, status, faceMid, boardX, bandY+8, colText)
 	for i, ph := range []duel.Phase{duel.Plan, duel.Battle} {
@@ -520,6 +520,20 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 	pl := g.d.P[p]
 	y := rowY(p, rowUnits)
 	drawText(screen, duel.Name(p), faceMid, sideX, y+8, colText)
+	// who has priority: in battle the player acting now, while planning who acts first in battle
+	badge := ""
+	switch {
+	case g.d.Winner >= 0:
+	case g.d.Phase == duel.Battle && g.actor() == p:
+		badge = "PRIORITY"
+	case g.d.Phase == duel.Plan && g.d.First() == p:
+		badge = "FIRST"
+	}
+	if badge != "" {
+		x := sideX + float32(text.Advance(duel.Name(p), faceMid)) + 10
+		vector.FillRect(screen, x, y+8, float32(text.Advance(badge, faceSmall))+10, 20, colSelect, false)
+		drawText(screen, badge, faceSmall, x+5, y+10, colInk)
+	}
 	if g.d.Phase == duel.Plan {
 		drawText(screen, fmt.Sprintf("Actions %d/%d", g.d.Actions[p], duel.MaxActions), faceMid, sideX, y+30, colSelect)
 	}

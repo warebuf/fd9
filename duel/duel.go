@@ -836,11 +836,8 @@ func (d *Duel) strike(a Attack) {
 	}
 	t := d.P[opp].Units[a.Target]
 	d.logf("%s attacks %s.", name, t.Card.Name)
-	// MTG-style: both deal their ATK to each other at once, whatever the target's position,
-	// and nothing carries over to the Headquarters
-	d.P[me].Units[a.Attacker].Damage += d.ATK(opp, a.Target)
+	// the target doesn't strike back, and nothing carries over to the Headquarters
 	t.Damage += atk
-	d.checkDamage(me, a.Attacker)
 	d.checkDamage(opp, a.Target)
 }
 
