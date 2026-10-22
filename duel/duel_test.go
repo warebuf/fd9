@@ -536,3 +536,55 @@ func TestLibrary(t *testing.T) {
 		t.Fatal("drew a spell from a deck without any")
 	}
 }
+
+func TestChainLightning(t *testing.T) {
+	d := newTest(t, []*CardDef{ChainLightning}, []*CardDef{Fortify})
+	place(d, 1, 0, Soldier, FaceUpDefense)
+	place(d, 1, 1, Knight, FaceUpDefense)
+	if err := d.CastSpell(0, 0, 0); err == nil {
+		t.Fatal("cast Chain Lightning while planning")
+	}
+	must(t, d.EndPlan())
+	if err := d.BattleCast(0, -1); err == nil {
+		t.Fatal("cast Chain Lightning without a target")
+	}
+	must(t, d.BattleCast(0, 0))
+	must(t, d.Pass()) // 10 into a 5 HP Soldier: 5 left to chain
+	if d.P[1].Units[0] != nil || d.Chain == nil || d.Chain.Damage != 5 || d.Priority != 0 {
+		t.Fatalf("soldier %v chain %v priority %d", d.P[1].Units[0], d.Chain, d.Priority)
+	}
+	if err := d.DeclareAttack(0, 1); err == nil {
+		t.Fatal("acted while a chain waits to be aimed")
+	}
+	must(t, d.ChainTo(1)) // the hop waits on the Stack: Player 2 may respond
+	if len(d.Stack) != 1 || d.Priority != 1 {
+		t.Fatalf("stack %v priority %d", d.Stack, d.Priority)
+	}
+	must(t, d.BattleCast(0, 1)) // Fortify resolves first: the Knight takes 5 of 15
+	if d.P[1].Units[1] == nil || !logged(d, "Knight has 5 damage") || d.Turn != 4 {
+		t.Fatalf("knight %v turn %d log %v", d.P[1].Units[1], d.Turn, d.Log)
+	}
+}
+
+func TestChainFizzles(t *testing.T) {
+	d := newTest(t, []*CardDef{ChainLightning}, nil)
+	place(d, 1, 0, Soldier, FaceUpDefense)
+	place(d, 1, 1, Soldier, FaceUpDefense)
+	must(t, d.EndPlan())
+	must(t, d.BattleCast(0, 0)) // Player 2 can't respond: it resolves, and 5 waits to chain
+	if d.Chain == nil || d.Priority != 0 {
+		t.Fatalf("chain %v priority %d", d.Chain, d.Priority)
+	}
+	must(t, d.Pass())
+	if d.Chain != nil || d.P[1].Units[1] == nil || !logged(d, "lets the chain fizzle") || d.Turn != 4 {
+		t.Fatalf("chain %v soldier %v turn %d", d.Chain, d.P[1].Units[1], d.Turn)
+	}
+
+	d = newTest(t, []*CardDef{ChainLightning}, nil)
+	place(d, 1, 0, Soldier, FaceUpDefense) // nothing else to chain to
+	must(t, d.EndPlan())
+	must(t, d.BattleCast(0, 0))
+	if d.Chain != nil || d.P[1].Units[0] != nil || d.Turn != 4 {
+		t.Fatalf("chain %v turn %d", d.Chain, d.Turn)
+	}
+}

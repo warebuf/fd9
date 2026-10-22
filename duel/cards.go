@@ -27,8 +27,9 @@ const (
 	DestroyOpponentUnits
 	DestroyAllUnits
 	DestroyOpponentBuildings
-	UnitATK5 // targeted: one of your units, for good
-	UnitHP5  // targeted: one of your units, for good
+	UnitATK5    // targeted: one of your units, for good
+	UnitHP5     // targeted: one of your units, for good
+	ChainDamage // targeted: an enemy unit; damage it can't take may chain to another (battle only)
 
 	// traps: activated by their owner when the opponent attacks
 	DestroyAttacker
@@ -53,8 +54,20 @@ type CardDef struct {
 	Text   string
 }
 
-// Targeted reports whether casting c needs one of your units as a target.
-func (c *CardDef) Targeted() bool { return c.Effect == UnitATK5 || c.Effect == UnitHP5 }
+// Targeted reports whether casting c needs a unit as a target: an enemy one if EnemyTarget, else
+// one of your own.
+func (c *CardDef) Targeted() bool {
+	return c.Effect == UnitATK5 || c.Effect == UnitHP5 || c.EnemyTarget()
+}
+
+// EnemyTarget reports whether c targets one of the opponent's units.
+func (c *CardDef) EnemyTarget() bool { return c.Effect == ChainDamage }
+
+// BattleOnly reports whether c can only be cast in battle.
+func (c *CardDef) BattleOnly() bool { return c.Effect == ChainDamage }
+
+// ChainHit is how much damage Chain Lightning deals.
+const ChainHit = 10
 
 var (
 	Soldier      = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, HP: 5, Text: "Holds the line."}
@@ -72,14 +85,15 @@ var (
 	// Headquarters is not in any deck: each player starts with one in the middle building zone.
 	Headquarters = &CardDef{Name: "Headquarters", Kind: Building, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Can't be destroyed by card effects."}
 
-	SecondWind  = &CardDef{Name: "Second Wind", Kind: Spell, Effect: Heal10, Text: "Repair your Headquarters by 10."}
-	Fireball    = &CardDef{Name: "Fireball", Kind: Spell, Effect: Burn8, Text: "Deal 8 damage to your opponent's Headquarters."}
-	Insight     = &CardDef{Name: "Insight", Kind: Spell, Effect: DrawNext2, Text: "Next turn, draw 2 extra cards."}
-	Thunderclap = &CardDef{Name: "Thunderclap", Kind: Spell, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
-	Cataclysm   = &CardDef{Name: "Cataclysm", Kind: Spell, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
-	Sharpen     = &CardDef{Name: "Sharpen", Kind: Spell, Effect: UnitATK5, Text: "Give one of your units +5 ATK for good."}
-	Fortify     = &CardDef{Name: "Fortify", Kind: Spell, Effect: UnitHP5, Text: "Give one of your units +5 HP for good."}
-	Earthquake  = &CardDef{Name: "Earthquake", Kind: Spell, Effect: DestroyOpponentBuildings, Text: "Destroy all buildings your opponent controls, except Headquarters."}
+	SecondWind     = &CardDef{Name: "Second Wind", Kind: Spell, Effect: Heal10, Text: "Repair your Headquarters by 10."}
+	Fireball       = &CardDef{Name: "Fireball", Kind: Spell, Effect: Burn8, Text: "Deal 8 damage to your opponent's Headquarters."}
+	Insight        = &CardDef{Name: "Insight", Kind: Spell, Effect: DrawNext2, Text: "Next turn, draw 2 extra cards."}
+	Thunderclap    = &CardDef{Name: "Thunderclap", Kind: Spell, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
+	Cataclysm      = &CardDef{Name: "Cataclysm", Kind: Spell, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
+	Sharpen        = &CardDef{Name: "Sharpen", Kind: Spell, Effect: UnitATK5, Text: "Give one of your units +5 ATK for good."}
+	Fortify        = &CardDef{Name: "Fortify", Kind: Spell, Effect: UnitHP5, Text: "Give one of your units +5 HP for good."}
+	ChainLightning = &CardDef{Name: "Chain Lightning", Kind: Spell, Effect: ChainDamage, Text: "Battle only. Deal 10 damage to an enemy unit. Damage beyond what it can take may chain to another enemy unit of your choice; your opponent may respond to each hop."}
+	Earthquake     = &CardDef{Name: "Earthquake", Kind: Spell, Effect: DestroyOpponentBuildings, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
 	SpikePit    = &CardDef{Name: "Spike Pit", Kind: Trap, Cost: 1, Effect: DestroyAttacker, Text: "When your opponent attacks: destroy the attacking unit."}
 	SmokeScreen = &CardDef{Name: "Smoke Screen", Kind: Trap, Cost: 1, Effect: NegateAttack, Text: "When your opponent attacks: negate the attack. Their units can't attack for the rest of the turn."}
@@ -89,10 +103,10 @@ var starter = []struct {
 	c *CardDef
 	n int
 }{
-	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Battery, 2}, {Library, 1}, {Sharpen, 1}, {Fortify, 1},
+	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Battery, 2}, {Library, 1}, {Sharpen, 1}, {Fortify, 1}, {ChainLightning, 1},
 }
 
-// StarterDeck returns a fresh, unshuffled 19-card deck.
+// StarterDeck returns a fresh, unshuffled 20-card deck.
 func StarterDeck() []*CardDef {
 	var deck []*CardDef
 	for _, e := range starter {
