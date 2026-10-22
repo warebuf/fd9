@@ -515,3 +515,24 @@ func TestAttackInResponseLosesItsAttacker(t *testing.T) {
 		t.Fatalf("soldier %v turn %d log %v", d.P[1].Units[0], d.Turn, d.Log)
 	}
 }
+
+func TestLibrary(t *testing.T) {
+	d := newTest(t, []*CardDef{Library}, nil)
+	d.P[0].Deck = []*CardDef{Sharpen, Soldier, Fortify, Knight} // top is last
+	must(t, d.Build(0, 0))
+	must(t, d.UseDrawSpell(0, 0)) // skips the Knight
+	if h := d.P[0].Hand; len(h) != 1 || h[0] != Fortify || len(d.P[0].Deck) != 3 || d.P[0].Buildings[0].Charges != 1 {
+		t.Fatalf("hand %v deck %v", h, d.P[0].Deck)
+	}
+	must(t, d.UseDrawSpell(0, 0)) // its last use
+	if h := d.P[0].Hand; len(h) != 2 || h[1] != Sharpen || d.P[0].Buildings[0] != nil || !logged(d, "Library is destroyed") {
+		t.Fatalf("hand %v building %v", h, d.P[0].Buildings[0])
+	}
+
+	d = newTest(t, nil, nil)
+	d.P[0].Buildings[0] = &BuildingSlot{Card: Library, Turn: 1, HP: 10, Charges: 2}
+	d.P[0].Deck = []*CardDef{Soldier}
+	if err := d.UseDrawSpell(0, 0); err == nil || d.P[0].Buildings[0].Charges != 2 {
+		t.Fatal("drew a spell from a deck without any")
+	}
+}

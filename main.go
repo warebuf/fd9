@@ -353,8 +353,11 @@ func (g *Game) makeButtons() {
 				play("Cast", func() { cast(c, func(t int) error { return d.CastSetSpell(p, s.idx, t) }) })
 			}
 		case rowBuildings:
-			if c.Effect == duel.StoreCharge {
+			switch c.Effect {
+			case duel.StoreCharge:
 				play(fmt.Sprintf("Use charge (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseCharge(p, s.idx)) })
+			case duel.DrawSpell:
+				play(fmt.Sprintf("Draw a spell (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseDrawSpell(p, s.idx)) })
 			}
 		}
 	}
@@ -396,7 +399,7 @@ func (g *Game) clickBoard(s *spot) {
 	switch {
 	case !ok:
 	case d.Phase == duel.Plan:
-		ok = s.row != rowBuildings || g.card(*s).Effect == duel.StoreCharge
+		ok = s.row != rowBuildings || g.card(*s).Effect == duel.StoreCharge || g.card(*s).Effect == duel.DrawSpell
 	default:
 		ok = s.player == v && (s.row == rowUnits || s.row == rowHand && g.card(*s).Kind == duel.Spell || s.row == rowSpells)
 	}
@@ -572,6 +575,9 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 		case s.row == rowBuildings && c.Effect == duel.StoreCharge:
 			b := d.P[s.player].Buildings[s.idx]
 			drawText(screen, fmt.Sprintf("HP %d · Chg %d", b.HP, b.Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
+		case s.row == rowBuildings && c.Effect == duel.DrawSpell:
+			b := d.P[s.player].Buildings[s.idx]
+			drawText(screen, fmt.Sprintf("HP %d · Uses %d", b.HP, b.Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		case s.row == rowBuildings:
 			drawText(screen, fmt.Sprintf("HP %d", d.P[s.player].Buildings[s.idx].HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		default:

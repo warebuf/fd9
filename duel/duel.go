@@ -27,9 +27,9 @@ import (
 )
 
 const (
-	StartHQ    = 100 // Headquarters hit points
-	HandSize   = 5   // cards drawn every turn
-	MaxActions = 2   // per turn; unused actions don't carry over
+	StartHQ    = 40 // Headquarters hit points
+	HandSize   = 5  // cards drawn every turn
+	MaxActions = 2  // per turn; unused actions don't carry over
 	Zones      = 5
 	HQZone     = Zones / 2
 	Tie        = 2 // Winner when both players lose at once
@@ -65,7 +65,7 @@ type UnitSlot struct {
 type BuildingSlot struct {
 	Card    *CardDef
 	Turn    int // turn it was built
-	Charges int // stored by a StoreCharge building
+	Charges int // stored by a StoreCharge building, or uses left on one with Uses
 	HP      int // falls when this reaches 0; the Headquarters uses Player.HQ instead
 }
 
@@ -306,7 +306,7 @@ func (d *Duel) Build(p, hand int) error {
 	if err := d.play(p, hand, c); err != nil {
 		return err
 	}
-	pl.Buildings[z] = &BuildingSlot{Card: c, Turn: d.Turn, HP: c.HP}
+	pl.Buildings[z] = &BuildingSlot{Card: c, Turn: d.Turn, HP: c.HP, Charges: c.Uses}
 	return nil
 }
 
@@ -418,6 +418,34 @@ func (d *Duel) UseCharge(p, zone int) error {
 	}
 	b.Charges--
 	d.Actions[p]++
+	return nil
+}
+
+// UseDrawSpell spends a use of p's DrawSpell building in zone to draw the top spell of their
+// deck. Out of uses, the building goes to the graveyard.
+func (d *Duel) UseDrawSpell(p, zone int) error {
+	if err := d.planning(p); err != nil {
+		return err
+	}
+	pl := d.P[p]
+	if zone < 0 || zone >= Zones || pl.Buildings[zone] == nil || pl.Buildings[zone].Card.Effect != DrawSpell {
+		return errors.New("no building there that draws spells")
+	}
+	b := pl.Buildings[zone]
+	i := len(pl.Deck) - 1
+	for i >= 0 && pl.Deck[i].Kind != Spell {
+		i--
+	}
+	if i < 0 {
+		return errors.New("no spells left in your deck")
+	}
+	c := pl.Deck[i]
+	pl.Deck = append(pl.Deck[:i], pl.Deck[i+1:]...)
+	pl.Hand = append(pl.Hand, c)
+	d.logf("%s's %s draws %s.", Name(p), b.Card.Name, c.Name)
+	if b.Charges--; b.Charges == 0 {
+		d.destroyBuilding(p, zone)
+	}
 	return nil
 }
 

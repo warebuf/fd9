@@ -39,6 +39,7 @@ const (
 	UnitHP3
 	Regen3
 	StoreCharge // gains a charge every battle phase; spend one for an extra action
+	DrawSpell   // has Uses; spend one to draw the top spell of your deck
 )
 
 type CardDef struct {
@@ -47,6 +48,7 @@ type CardDef struct {
 	Cost   int // actions it takes to play from the hand
 	ATK    int // units only
 	HP     int // units and buildings, except Headquarters (see StartHQ)
+	Uses   int // buildings with a limited number of uses
 	Effect Effect
 	Text   string
 }
@@ -64,6 +66,7 @@ var (
 	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
 	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitHP3, Text: "Your units gain 3 HP."}
 	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Effect: Regen3, Text: "At the start of your turn, repair your Headquarters by 3."}
+	Library    = &CardDef{Name: "Library", Kind: Building, Cost: 1, HP: 10, Uses: 2, Effect: DrawSpell, Text: "2 uses. While planning, use it to draw the top spell of your deck. Once used up, it goes to the graveyard."}
 	Battery    = &CardDef{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Effect: StoreCharge, Text: "Gains a charge every battle phase. While planning, spend a charge to gain an extra action."}
 
 	// Headquarters is not in any deck: each player starts with one in the middle building zone.
@@ -86,10 +89,10 @@ var starter = []struct {
 	c *CardDef
 	n int
 }{
-	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Battery, 2}, {Sharpen, 1}, {Fortify, 1},
+	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Battery, 2}, {Library, 1}, {Sharpen, 1}, {Fortify, 1},
 }
 
-// StarterDeck returns a fresh, unshuffled 18-card deck.
+// StarterDeck returns a fresh, unshuffled 19-card deck.
 func StarterDeck() []*CardDef {
 	var deck []*CardDef
 	for _, e := range starter {
