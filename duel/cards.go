@@ -28,7 +28,7 @@ const (
 	DestroyAllUnits
 	DestroyOpponentBuildings
 	UnitATK5 // targeted: one of your units, for good
-	UnitDEF5 // targeted: one of your units, for good
+	UnitHP5  // targeted: one of your units, for good
 
 	// traps: activated by their owner when the opponent attacks
 	DestroyAttacker
@@ -36,30 +36,30 @@ const (
 
 	// buildings: apply while face-up in a building zone
 	UnitATK2
-	UnitDEF3
+	UnitHP3
 	Regen3
 	StoreCharge // gains a charge every battle phase; spend one for an extra action
 )
 
 type CardDef struct {
-	Name     string
-	Kind     Kind
-	Cost     int // actions it takes to play from the hand
-	ATK, DEF int // units only
-	HP       int // buildings only, except Headquarters (see StartHQ)
-	Effect   Effect
-	Text     string
+	Name   string
+	Kind   Kind
+	Cost   int // actions it takes to play from the hand
+	ATK    int // units only
+	HP     int // units and buildings, except Headquarters (see StartHQ)
+	Effect Effect
+	Text   string
 }
 
 // Targeted reports whether casting c needs one of your units as a target.
-func (c *CardDef) Targeted() bool { return c.Effect == UnitATK5 || c.Effect == UnitDEF5 }
+func (c *CardDef) Targeted() bool { return c.Effect == UnitATK5 || c.Effect == UnitHP5 }
 
 var (
-	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, DEF: 5, Text: "Holds the line."}
-	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 10, DEF: 10, Text: "Breaks the line."}
+	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, HP: 5, Text: "Holds the line."}
+	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 10, HP: 10, Text: "Breaks the line."}
 
 	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
-	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitDEF3, Text: "Your units gain 3 DEF."}
+	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitHP3, Text: "Your units gain 3 HP."}
 	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Effect: Regen3, Text: "At the start of your turn, repair your Headquarters by 3."}
 	Battery    = &CardDef{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Effect: StoreCharge, Text: "Gains a charge every battle phase. While planning, spend a charge to gain an extra action."}
 
@@ -72,11 +72,11 @@ var (
 	Thunderclap = &CardDef{Name: "Thunderclap", Kind: Spell, Cost: 2, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
 	Cataclysm   = &CardDef{Name: "Cataclysm", Kind: Spell, Cost: 2, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
 	Sharpen     = &CardDef{Name: "Sharpen", Kind: Spell, Cost: 1, Effect: UnitATK5, Text: "Give one of your units +5 ATK for good."}
-	Fortify     = &CardDef{Name: "Fortify", Kind: Spell, Cost: 1, Effect: UnitDEF5, Text: "Give one of your units +5 DEF for good: 5 more max HP, and 5 more HP now."}
+	Fortify     = &CardDef{Name: "Fortify", Kind: Spell, Cost: 1, Effect: UnitHP5, Text: "Give one of your units +5 HP for good."}
 	Earthquake  = &CardDef{Name: "Earthquake", Kind: Spell, Cost: 2, Effect: DestroyOpponentBuildings, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
-	SpikePit    = &CardDef{Name: "Spike Pit", Kind: Trap, Cost: 1, Effect: DestroyAttacker, Text: "When your opponent attacks: destroy one attacking unit."}
-	SmokeScreen = &CardDef{Name: "Smoke Screen", Kind: Trap, Cost: 1, Effect: NegateAttack, Text: "When your opponent attacks: negate all of their attacks this turn."}
+	SpikePit    = &CardDef{Name: "Spike Pit", Kind: Trap, Cost: 1, Effect: DestroyAttacker, Text: "When your opponent attacks: destroy the attacking unit."}
+	SmokeScreen = &CardDef{Name: "Smoke Screen", Kind: Trap, Cost: 1, Effect: NegateAttack, Text: "When your opponent attacks: negate the attack. Their units can't attack for the rest of the turn."}
 )
 
 var starter = []struct {
