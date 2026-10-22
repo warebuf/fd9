@@ -27,6 +27,8 @@ const (
 	DestroyOpponentUnits
 	DestroyAllUnits
 	DestroyOpponentBuildings
+	UnitATK5 // targeted: one of your units, for good
+	UnitDEF5 // targeted: one of your units, for good
 
 	// traps: activated by their owner when the opponent attacks
 	DestroyAttacker
@@ -49,6 +51,9 @@ type CardDef struct {
 	Text     string
 }
 
+// Targeted reports whether casting c needs one of your units as a target.
+func (c *CardDef) Targeted() bool { return c.Effect == UnitATK5 || c.Effect == UnitDEF5 }
+
 var (
 	Soldier = &CardDef{Name: "Soldier", Kind: Unit, Cost: 1, ATK: 5, DEF: 5, Text: "Holds the line."}
 	Knight  = &CardDef{Name: "Knight", Kind: Unit, Cost: 2, ATK: 10, DEF: 10, Text: "Breaks the line."}
@@ -56,7 +61,7 @@ var (
 	Barracks   = &CardDef{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Effect: UnitATK2, Text: "Your units gain 2 ATK."}
 	Watchtower = &CardDef{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Effect: UnitDEF3, Text: "Your units gain 3 DEF."}
 	Shrine     = &CardDef{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Effect: Regen3, Text: "At the start of your turn, repair your Headquarters by 3."}
-	Battery    = &CardDef{Name: "Battery", Kind: Building, Cost: 2, HP: 15, Effect: StoreCharge, Text: "Gains a charge every battle phase. While planning, spend a charge to gain an extra action."}
+	Battery    = &CardDef{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Effect: StoreCharge, Text: "Gains a charge every battle phase. While planning, spend a charge to gain an extra action."}
 
 	// Headquarters is not in any deck: each player starts with one in the middle building zone.
 	Headquarters = &CardDef{Name: "Headquarters", Kind: Building, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Can't be destroyed by card effects."}
@@ -66,6 +71,8 @@ var (
 	Insight     = &CardDef{Name: "Insight", Kind: Spell, Cost: 1, Effect: DrawNext2, Text: "Next turn, draw 2 extra cards."}
 	Thunderclap = &CardDef{Name: "Thunderclap", Kind: Spell, Cost: 2, Effect: DestroyOpponentUnits, Text: "Destroy all units your opponent controls."}
 	Cataclysm   = &CardDef{Name: "Cataclysm", Kind: Spell, Cost: 2, Effect: DestroyAllUnits, Text: "Destroy all units on the field."}
+	Sharpen     = &CardDef{Name: "Sharpen", Kind: Spell, Cost: 1, Effect: UnitATK5, Text: "Give one of your units +5 ATK for good."}
+	Fortify     = &CardDef{Name: "Fortify", Kind: Spell, Cost: 1, Effect: UnitDEF5, Text: "Give one of your units +5 DEF for good: 5 more max HP, and 5 more HP now."}
 	Earthquake  = &CardDef{Name: "Earthquake", Kind: Spell, Cost: 2, Effect: DestroyOpponentBuildings, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
 	SpikePit    = &CardDef{Name: "Spike Pit", Kind: Trap, Cost: 1, Effect: DestroyAttacker, Text: "When your opponent attacks: destroy one attacking unit."}
@@ -76,7 +83,7 @@ var starter = []struct {
 	c *CardDef
 	n int
 }{
-	{Soldier, 8}, {Knight, 5}, {Battery, 2},
+	{Soldier, 6}, {Knight, 5}, {Battery, 2}, {Sharpen, 1}, {Fortify, 1},
 }
 
 // StarterDeck returns a fresh, unshuffled 15-card deck.

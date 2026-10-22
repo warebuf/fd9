@@ -223,11 +223,11 @@ func TestBuildingAttack(t *testing.T) {
 	}
 
 	d = newTest(t, nil, []*CardDef{Battery})
-	place(d, 0, 0, Knight, FaceUpAttack)
-	place(d, 0, 1, Knight, FaceUpAttack)
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	place(d, 0, 1, Soldier, FaceUpAttack)
 	must(t, d.Build(1, 0))
 	must(t, d.EndPlan())
-	must(t, d.DeclareBuildingAttack(0, 0)) // 10 into a 15 HP Battery
+	must(t, d.DeclareBuildingAttack(0, 0)) // 5 into a 10 HP Battery
 	must(t, d.EndAttacks())
 	if b := d.P[1].Buildings[0]; b == nil || b.HP != 5 || d.P[0].Units[0] == nil {
 		t.Fatalf("battery %v attacker %v", b, d.P[0].Units[0])
@@ -239,7 +239,7 @@ func TestBuildingAttack(t *testing.T) {
 		t.Fatalf("attack %v", a)
 	}
 	must(t, d.EndAttacks())
-	if d.P[1].Buildings[0] != nil || !logged(d, "Battery is destroyed") || d.P[1].HQ != StartHQ-10 {
+	if d.P[1].Buildings[0] != nil || !logged(d, "Battery is destroyed") || d.P[1].HQ != StartHQ-5 {
 		t.Fatalf("battery %v HQ %d", d.P[1].Buildings[0], d.P[1].HQ)
 	}
 }
@@ -247,8 +247,8 @@ func TestBuildingAttack(t *testing.T) {
 func TestTie(t *testing.T) {
 	d := newTest(t, []*CardDef{Fireball}, []*CardDef{Fireball})
 	d.P[0].HQ, d.P[1].HQ = 8, 8
-	must(t, d.CastSpell(0, 0))
-	must(t, d.CastSpell(1, 0))
+	must(t, d.CastSpell(0, 0, -1))
+	must(t, d.CastSpell(1, 0, -1))
 	must(t, d.EndPlan())
 	if d.Winner != Tie {
 		t.Fatalf("winner %d", d.Winner)
@@ -295,9 +295,9 @@ func TestBattery(t *testing.T) {
 func TestSpellsResolveAtReveal(t *testing.T) {
 	d := newTest(t, []*CardDef{Earthquake}, []*CardDef{Barracks, SecondWind})
 	d.P[1].Buildings[0] = &BuildingSlot{Card: Watchtower, Turn: 1}
-	must(t, d.CastSpell(0, 0))
-	must(t, d.Build(1, 0))     // built this turn, but still in time to be hit
-	must(t, d.CastSpell(1, 0)) // Second Wind at full HQ: no overheal
+	must(t, d.CastSpell(0, 0, -1))
+	must(t, d.Build(1, 0))         // built this turn, but still in time to be hit
+	must(t, d.CastSpell(1, 0, -1)) // Second Wind at full HQ: no overheal
 	must(t, d.EndPlan())
 	b := d.P[1].Buildings
 	if b[0] != nil || b[1] != nil || b[HQZone].Card != Headquarters || d.P[1].HQ != StartHQ {
@@ -347,7 +347,7 @@ func TestTrapSetThisTurnCantRespond(t *testing.T) {
 
 func TestFreshHandEveryTurn(t *testing.T) {
 	d := newTest(t, []*CardDef{Soldier, Insight}, []*CardDef{Knight})
-	must(t, d.CastSpell(0, 1))
+	must(t, d.CastSpell(0, 1, -1))
 	finishTurn(t, d)
 	if len(d.P[0].Hand) != HandSize+2 || len(d.P[1].Hand) != HandSize {
 		t.Fatalf("hands %d %d", len(d.P[0].Hand), len(d.P[1].Hand))
@@ -369,5 +369,48 @@ func TestReshuffle(t *testing.T) {
 	finishTurn(t, d)
 	if len(d.P[0].Hand) != HandSize || len(d.P[0].Deck) != 1 || len(d.P[0].Grave) != 0 || d.Winner != -1 {
 		t.Fatalf("hand %d deck %d grave %d winner %d", len(d.P[0].Hand), len(d.P[0].Deck), len(d.P[0].Grave), d.Winner)
+	}
+}
+
+func TestBuffSpells(t *testing.T) {
+	d := newTest(t, []*CardDef{Sharpen, Fortify}, nil)
+	place(d, 0, 0, Soldier, FaceUpDefense) // nothing attacks: straight to the next turn
+	if err := d.CastSpell(0, 0, 1); err == nil {
+		t.Fatal("cast Sharpen on an empty zone")
+	}
+	must(t, d.CastSpell(0, 0, 0))
+	must(t, d.CastSpell(0, 0, 0)) // Fortify, now first in hand
+	must(t, d.EndPlan())
+	if d.ATK(0, 0) != 10 || d.DEF(0, 0) != 10 {
+		t.Fatalf("ATK %d DEF %d", d.ATK(0, 0), d.DEF(0, 0))
+	}
+	finishTurn(t, d) // for good
+	if d.ATK(0, 0) != 10 || d.DEF(0, 0) != 10 {
+		t.Fatalf("next turn ATK %d DEF %d", d.ATK(0, 0), d.DEF(0, 0))
+	}
+}
+
+func TestBuffOnNewUnit(t *testing.T) {
+	d := newTest(t, []*CardDef{Soldier, Sharpen}, []*CardDef{Knight})
+	must(t, d.Summon(0, 0, false))
+	must(t, d.CastSpell(0, 0, 0)) // on the Soldier summoned this turn: 10/5
+	must(t, d.Summon(1, 0, false))
+	must(t, d.EndPlan())
+	must(t, d.DeclareAttack(0, 0)) // into a 10/10: they trade
+	must(t, d.EndAttacks())
+	if d.P[0].Units[0] != nil || d.P[1].Units[0] != nil {
+		t.Fatalf("units %v / %v", d.P[0].Units, d.P[1].Units)
+	}
+}
+
+func TestBuffTargetGone(t *testing.T) {
+	d := newTest(t, []*CardDef{Sharpen}, []*CardDef{Thunderclap})
+	d.Turn = 4 // Player 2 first: Thunderclap clears the board before Sharpen resolves
+	place(d, 0, 0, Soldier, FaceUpAttack)
+	must(t, d.CastSpell(0, 0, 0))
+	must(t, d.CastSpell(1, 0, -1))
+	must(t, d.EndPlan())
+	if !logged(d, "Its target is gone.") || len(d.P[0].Grave) != 2 {
+		t.Fatalf("log %v grave %v", d.Log, d.P[0].Grave)
 	}
 }

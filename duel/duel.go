@@ -54,6 +54,8 @@ type UnitSlot struct {
 	Turn   int  // turn it arrived on the field
 	Change bool // a position change or flip summon is planned this turn
 	Damage int  // damage taken this turn; it is destroyed once this reaches its DEF
+	ATKUp  int  // permanent bonuses from spells
+	DEFUp  int
 }
 
 type BuildingSlot struct {
@@ -64,9 +66,10 @@ type BuildingSlot struct {
 }
 
 type SpellSlot struct {
-	Card *CardDef // face-down: spells resolve straight to the graveyard
-	Turn int      // turn it was set
-	Cast bool     // planned to resolve this turn
+	Card   *CardDef // face-down: spells resolve straight to the graveyard
+	Turn   int      // turn it was set
+	Cast   bool     // planned to resolve this turn
+	Target int      // the caster's unit zone a Targeted spell is cast on
 }
 
 type Player struct {
@@ -187,8 +190,15 @@ func (d *Duel) repair(p, n int) {
 }
 
 // ATK and DEF include building bonuses.
-func (d *Duel) ATK(p, zone int) int { return d.P[p].Units[zone].Card.ATK + 2*d.count(p, UnitATK2) }
-func (d *Duel) DEF(p, zone int) int { return d.P[p].Units[zone].Card.DEF + 3*d.count(p, UnitDEF3) }
+func (d *Duel) ATK(p, zone int) int {
+	u := d.P[p].Units[zone]
+	return u.Card.ATK + u.ATKUp + 2*d.count(p, UnitATK2)
+}
+
+func (d *Duel) DEF(p, zone int) int {
+	u := d.P[p].Units[zone]
+	return u.Card.DEF + u.DEFUp + 3*d.count(p, UnitDEF3)
+}
 
 func (d *Duel) count(p int, e Effect) int {
 	n := 0
@@ -296,15 +306,23 @@ func (d *Duel) Build(p, hand int) error {
 }
 
 // SetSpell sets a spell or trap from p's hand face-down in a spell zone.
-func (d *Duel) SetSpell(p, hand int) error { return d.toSpellZone(p, hand, false, Spell, Trap) }
+func (d *Duel) SetSpell(p, hand int) error { return d.toSpellZone(p, hand, false, -1, Spell, Trap) }
 
 // CastSpell plays a spell from p's hand to resolve at the reveal. It needs a free spell zone.
-func (d *Duel) CastSpell(p, hand int) error { return d.toSpellZone(p, hand, true, Spell) }
+// target is one of p's unit zones for a Targeted spell, and ignored otherwise.
+func (d *Duel) CastSpell(p, hand, target int) error {
+	return d.toSpellZone(p, hand, true, target, Spell)
+}
 
-func (d *Duel) toSpellZone(p, hand int, cast bool, kinds ...Kind) error {
+func (d *Duel) toSpellZone(p, hand int, cast bool, target int, kinds ...Kind) error {
 	c, err := d.fromHand(p, hand, kinds...)
 	if err != nil {
 		return err
+	}
+	if cast {
+		if err := d.checkTarget(p, c, target); err != nil {
+			return err
+		}
 	}
 	pl := d.P[p]
 	z := free(&pl.Spells)
@@ -314,12 +332,22 @@ func (d *Duel) toSpellZone(p, hand int, cast bool, kinds ...Kind) error {
 	if err := d.play(p, hand, c); err != nil {
 		return err
 	}
-	pl.Spells[z] = &SpellSlot{Card: c, Turn: d.Turn, Cast: cast}
+	pl.Spells[z] = &SpellSlot{Card: c, Turn: d.Turn, Cast: cast, Target: target}
+	return nil
+}
+
+// checkTarget checks that a Targeted spell c is cast on one of p's units. Units summoned or set
+// this turn count.
+func (d *Duel) checkTarget(p int, c *CardDef, target int) error {
+	if c.Targeted() && (target < 0 || target >= Zones || d.P[p].Units[target] == nil) {
+		return fmt.Errorf("%s needs one of your units as a target", c.Name)
+	}
 	return nil
 }
 
 // CastSetSpell plans to cast a spell p set on an earlier turn. It was paid for when it was set.
-func (d *Duel) CastSetSpell(p, zone int) error {
+// target works as in CastSpell.
+func (d *Duel) CastSetSpell(p, zone, target int) error {
 	if err := d.planning(p); err != nil {
 		return err
 	}
@@ -336,7 +364,10 @@ func (d *Duel) CastSetSpell(p, zone int) error {
 	case s.Cast:
 		return errors.New("already casting it")
 	}
-	s.Cast = true
+	if err := d.checkTarget(p, s.Card, target); err != nil {
+		return err
+	}
+	s.Cast, s.Target = true, target
 	return nil
 }
 
@@ -460,7 +491,7 @@ func (d *Duel) reveal() {
 		for z, s := range d.P[p].Spells {
 			if s != nil && s.Cast {
 				d.P[p].Spells[z] = nil
-				d.resolveSpell(p, s.Card)
+				d.resolveSpell(p, s)
 			}
 		}
 	}
@@ -478,10 +509,23 @@ func (d *Duel) reveal() {
 	d.startAttacks(d.First())
 }
 
-func (d *Duel) resolveSpell(me int, c *CardDef) {
-	opp := 1 - me
+func (d *Duel) resolveSpell(me int, s *SpellSlot) {
+	c, opp := s.Card, 1-me
 	d.logf("%s casts %s.", Name(me), c.Name)
 	switch c.Effect {
+	case UnitATK5, UnitDEF5:
+		u := d.P[me].Units[s.Target]
+		if u == nil { // destroyed by a spell that resolved first
+			d.logf("Its target is gone.")
+			break
+		}
+		if c.Effect == UnitATK5 {
+			u.ATKUp += 5
+			d.logf("%s gains 5 ATK.", u.Card.Name)
+		} else {
+			u.DEFUp += 5
+			d.logf("%s gains 5 DEF.", u.Card.Name)
+		}
 	case DrawNext2:
 		d.P[me].Extra += 2
 	case Heal10:

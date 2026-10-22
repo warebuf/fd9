@@ -124,6 +124,7 @@ type mode int
 const (
 	modeIdle mode = iota
 	modeAttack
+	modeTarget // picking one of your units for a Targeted spell
 )
 
 type button struct {
@@ -139,8 +140,9 @@ type Game struct {
 	msg     string
 	hover   *spot
 	buttons []button
-	play    func() // Space: the selected card's main action
-	next    func() // Enter: end the plan / attacks / response
+	play    func()                 // Space: the selected card's main action
+	next    func()                 // Enter: end the plan / attacks / response
+	castOn  func(target int) error // modeTarget: casts the selected spell on a unit zone
 }
 
 func newGame() *Game {
@@ -161,7 +163,7 @@ func (g *Game) actor() int {
 }
 
 func (g *Game) reset() {
-	g.sel, g.mode = nil, modeIdle
+	g.sel, g.mode, g.castOn = nil, modeIdle, nil
 }
 
 // act reports an engine error, or clears the selection after a successful action.
@@ -318,6 +320,19 @@ func (g *Game) makeButtons() {
 		end("Done attacking", func() { g.act(d.EndAttacks()) })
 		return
 	}
+	if g.mode == modeTarget {
+		add("Cancel  [Esc]", g.reset)
+		return
+	}
+	// cast casts c now, or first asks for a target
+	cast := func(c *duel.CardDef, castOn func(target int) error) {
+		if !c.Targeted() {
+			g.act(castOn(-1))
+			return
+		}
+		g.mode, g.castOn = modeTarget, castOn
+		g.msg = "Click one of your units to cast " + c.Name + " on."
+	}
 	if s := g.sel; s != nil {
 		c, p := g.card(*s), s.player
 		switch s.row {
@@ -329,7 +344,7 @@ func (g *Game) makeButtons() {
 			case duel.Building:
 				play("Build", func() { g.act(d.Build(p, s.idx)) })
 			case duel.Spell:
-				play("Cast", func() { g.act(d.CastSpell(p, s.idx)) })
+				play("Cast", func() { cast(c, func(t int) error { return d.CastSpell(p, s.idx, t) }) })
 				play("Set", func() { g.act(d.SetSpell(p, s.idx)) })
 			case duel.Trap:
 				play("Set", func() { g.act(d.SetSpell(p, s.idx)) })
@@ -349,7 +364,7 @@ func (g *Game) makeButtons() {
 			}
 		case rowSpells:
 			if sp := d.P[p].Spells[s.idx]; c.Kind == duel.Spell && !sp.Cast && sp.Turn < d.Turn {
-				play("Cast", func() { g.act(d.CastSetSpell(p, s.idx)) })
+				play("Cast", func() { cast(c, func(t int) error { return d.CastSetSpell(p, s.idx, t) }) })
 			}
 		case rowBuildings:
 			if c.Effect == duel.StoreCharge {
@@ -379,6 +394,12 @@ func (g *Game) clickBoard(s *spot) {
 			g.act(d.DeclareAttack(g.sel.idx, s.idx))
 		case s.row == rowBuildings:
 			g.act(d.DeclareBuildingAttack(g.sel.idx, s.idx))
+		}
+		return
+	}
+	if g.mode == modeTarget {
+		if s != nil && s.player == g.sel.player && s.row == rowUnits {
+			g.act(g.castOn(s.idx))
 		}
 		return
 	}
@@ -428,6 +449,7 @@ func (g *Game) Update() error {
 			g.clickBoard(g.hover)
 		}
 	}
+	g.hover = g.hit(mx, my) // the action may have moved or removed the hovered card
 	g.makeButtons()
 	return nil
 }
@@ -581,6 +603,8 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 	v := g.actor()
 	switch {
 	case g.mode == modeAttack && s.player != v && (s.row == rowUnits || s.row == rowBuildings && !d.HasUnits(s.player)):
+		hl = colTarget
+	case g.mode == modeTarget && s.player == g.sel.player && s.row == rowUnits:
 		hl = colTarget
 	case g.sel != nil && *g.sel == s:
 		hl = colSelect
