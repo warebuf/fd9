@@ -65,7 +65,7 @@ type UnitSlot struct {
 type BuildingSlot struct {
 	Card    *CardDef
 	Turn    int // turn it was built
-	Charges int // stored by a StoreCharge building, or uses left on one with Uses
+	Charges int // stored by a Charging building, or uses left on one with Uses
 	HP      int // falls when this reaches 0; the Headquarters uses Player.HQ instead
 }
 
@@ -540,7 +540,7 @@ func (d *Duel) reveal() {
 	}
 	for p, pl := range d.P {
 		for _, b := range pl.Buildings {
-			if b != nil && b.Card.Effect == StoreCharge {
+			if b != nil && b.Card.Charging() {
 				b.Charges++
 				d.logf("%s's %s charges up (%d).", Name(p), b.Card.Name, b.Charges)
 			}

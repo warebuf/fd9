@@ -602,7 +602,7 @@ func (g *Game) drawCard(screen *ebiten.Image, s spot) {
 			drawText(screen, fmt.Sprintf("%d/%d", atk, hp), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		case c == duel.Headquarters:
 			drawText(screen, fmt.Sprintf("HP %d", d.P[s.player].HQ), faceTiny, r.x+4, r.y+r.h-16, colInk)
-		case s.row == rowBuildings && c.Effect == duel.StoreCharge:
+		case s.row == rowBuildings && c.Charging():
 			b := d.P[s.player].Buildings[s.idx]
 			drawText(screen, fmt.Sprintf("HP %d · Chg %d", b.HP, b.Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
 		case s.row == rowBuildings && c.Effect == duel.DrawSpell:

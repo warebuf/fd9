@@ -320,6 +320,23 @@ func TestBattery(t *testing.T) {
 	}
 }
 
+func TestLightningRod(t *testing.T) {
+	d := newTest(t, []*CardDef{LightningRod}, nil)
+	must(t, d.Build(0, 0))
+	if d.Actions[0] != MaxActions {
+		t.Fatalf("actions %d", d.Actions[0])
+	}
+	finishTurn(t, d)
+	finishTurn(t, d)
+	b := d.P[0].Buildings[0]
+	if b.Charges != 2 {
+		t.Fatalf("charges %d", b.Charges)
+	}
+	if err := d.UseCharge(0, 0); err == nil {
+		t.Fatal("spent a Lightning Rod charge")
+	}
+}
+
 func TestSpellsResolveAtReveal(t *testing.T) {
 	d := newTest(t, []*CardDef{Earthquake}, []*CardDef{Barracks, SecondWind})
 	d.P[1].Buildings[0] = &BuildingSlot{Card: Watchtower, Turn: 1}
