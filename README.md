@@ -16,7 +16,7 @@ Each side has a hand and three rows of 5 slots: **units**, **buildings**, and **
 - **Add a card:** click an empty slot or a hand, then pick a card from the list on the right.
 - **Edit a card:** click it, then use − / + for ATK, HP, charges and cost.
 - **Move a card:** click it, then click an empty slot or either hand.
-- **Deck:** Draw, Draw spell (a random spell from the deck) and Shuffle beside each spell row. A selected card can go back on top of its owner's deck.
+- **Deck:** Draw, Draw spell (a random spell from the deck) and Shuffle beside each spell row. A selected card can go back on top of its owner's deck (T).
 - **Remove a card:** Remove, or Delete / Backspace.
 - **Actions:** − / + beside each building row change actions now and max; Refill sets now to max.
 - Shift = steps of 5, Ctrl/Cmd+Z = undo, Esc = deselect, Reset table = start over (undoable).

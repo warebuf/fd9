@@ -283,7 +283,7 @@ func (g *Game) makeButtons() {
 		full(1, "Copy to hand", func() {
 			g.edit(func() error { n := *c; return g.t.Put(table.Spot{Player: s.Player, Row: table.Hand}, &n) })
 		})
-		full(2, fmt.Sprintf("To top of Player %d's deck", s.Player+1), func() {
+		full(2, fmt.Sprintf("To top of Player %d's deck  [T]", s.Player+1), func() {
 			g.edit(func() error { return g.t.ToDeck(s, s.Player) })
 			g.sel = nil
 		})
@@ -325,6 +325,10 @@ func (g *Game) Update() error {
 	case (inpututil.IsKeyJustPressed(ebiten.KeyDelete) || inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) && g.sel != nil:
 		s := *g.sel
 		g.edit(func() error { g.t.Remove(s); return nil })
+		g.sel = nil
+	case inpututil.IsKeyJustPressed(ebiten.KeyT) && g.sel != nil:
+		s := *g.sel
+		g.edit(func() error { return g.t.ToDeck(s, s.Player) })
 		g.sel = nil
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		for _, b := range g.buttons {
