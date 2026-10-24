@@ -1,0 +1,246 @@
+// Package table is a sandbox card table: no rules, just cards you place, move, edit and remove
+// by hand. You play both sides.
+//
+// Each side has a hand and three rows of 5 slots: units, buildings, and spells (spells and traps).
+// Each player starts with a Headquarters in the middle building slot, an action counter, and a
+// shuffled deck.
+package table
+
+import (
+	"errors"
+	"math/rand/v2"
+)
+
+const (
+	Zones      = 5
+	HQZone     = Zones / 2
+	StartHQ    = 40
+	StartMaxAP = 2 // starting max actions per player
+)
+
+type Kind int
+
+const (
+	Unit Kind = iota
+	Building
+	Spell
+	Trap
+)
+
+func (k Kind) String() string { return [...]string{"Unit", "Building", "Spell", "Trap"}[k] }
+
+// Card is one card on the table. Every number is yours to edit.
+type Card struct {
+	Name    string
+	Kind    Kind
+	Type    string // e.g. "Lightning"; units only
+	Cost    int
+	ATK     int
+	HP      int
+	Charges int
+	Text    string // what the card does; empty for vanilla cards
+}
+
+type Row int
+
+const (
+	Hand Row = iota
+	Spells
+	Buildings
+	Units
+)
+
+func (r Row) String() string { return [...]string{"hand", "spell row", "building row", "unit row"}[r] }
+
+// Spot is a place on the table. For the hand, Idx is a position in the hand.
+type Spot struct {
+	Player int
+	Row    Row
+	Idx    int
+}
+
+type Side struct {
+	Deck       []*Card // top card is the last element
+	Hand       []*Card
+	Field      [3][Zones]*Card // indexed by Row-1: spells, buildings, units
+	Actions    int
+	MaxActions int
+}
+
+type Table struct {
+	P [2]*Side
+}
+
+// New sets up the table, with a shuffled StarterDeck for each player.
+func New(rng *rand.Rand) *Table {
+	t := &Table{}
+	for i := range t.P {
+		t.P[i] = &Side{Deck: StarterDeck(), Actions: StartMaxAP, MaxActions: StartMaxAP}
+		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
+		t.Shuffle(i, rng)
+	}
+	return t
+}
+
+// Shuffle shuffles p's deck.
+func (t *Table) Shuffle(p int, rng *rand.Rand) {
+	d := t.P[p].Deck
+	rng.Shuffle(len(d), func(a, b int) { d[a], d[b] = d[b], d[a] })
+}
+
+// Draw moves the top card of p's deck to their hand.
+func (t *Table) Draw(p int) error {
+	s := t.P[p]
+	if len(s.Deck) == 0 {
+		return errors.New("the deck is empty")
+	}
+	s.Hand = append(s.Hand, s.Deck[len(s.Deck)-1])
+	s.Deck = s.Deck[:len(s.Deck)-1]
+	return nil
+}
+
+// DrawSpell moves a random spell from p's deck to their hand.
+func (t *Table) DrawSpell(p int, rng *rand.Rand) error {
+	s := t.P[p]
+	var spells []int
+	for i, c := range s.Deck {
+		if c.Kind == Spell {
+			spells = append(spells, i)
+		}
+	}
+	if len(spells) == 0 {
+		return errors.New("no spells in the deck")
+	}
+	i := spells[rng.IntN(len(spells))]
+	s.Hand = append(s.Hand, s.Deck[i])
+	s.Deck = append(s.Deck[:i], s.Deck[i+1:]...)
+	return nil
+}
+
+// ToDeck puts the card at s on top of p's deck.
+func (t *Table) ToDeck(s Spot, p int) error {
+	c := t.Remove(s)
+	if c == nil {
+		return errors.New("no card there")
+	}
+	t.P[p].Deck = append(t.P[p].Deck, c)
+	return nil
+}
+
+// Clone returns a deep copy, for undo.
+func (t *Table) Clone() *Table {
+	c := &Table{}
+	for i, s := range t.P {
+		n := *s
+		n.Hand, n.Deck = nil, nil
+		for _, h := range s.Hand {
+			n.Hand = append(n.Hand, copyCard(h))
+		}
+		for _, h := range s.Deck {
+			n.Deck = append(n.Deck, copyCard(h))
+		}
+		for r := range n.Field {
+			for z := range n.Field[r] {
+				n.Field[r][z] = copyCard(s.Field[r][z])
+			}
+		}
+		c.P[i] = &n
+	}
+	return c
+}
+
+func copyCard(c *Card) *Card {
+	if c == nil {
+		return nil
+	}
+	n := *c
+	return &n
+}
+
+func (t *Table) valid(s Spot) bool {
+	if s.Player != 0 && s.Player != 1 {
+		return false
+	}
+	if s.Row == Hand {
+		return s.Idx >= 0 && s.Idx <= len(t.P[s.Player].Hand)
+	}
+	return s.Row >= Spells && s.Row <= Units && s.Idx >= 0 && s.Idx < Zones
+}
+
+// At is the card at s, or nil.
+func (t *Table) At(s Spot) *Card {
+	if !t.valid(s) {
+		return nil
+	}
+	side := t.P[s.Player]
+	if s.Row == Hand {
+		if s.Idx == len(side.Hand) {
+			return nil
+		}
+		return side.Hand[s.Idx]
+	}
+	return side.Field[s.Row-1][s.Idx]
+}
+
+// Put places c at s: an empty field slot, or the end of a hand.
+func (t *Table) Put(s Spot, c *Card) error {
+	if !t.valid(s) {
+		return errors.New("no such spot")
+	}
+	side := t.P[s.Player]
+	if s.Row == Hand {
+		side.Hand = append(side.Hand, c)
+		return nil
+	}
+	if side.Field[s.Row-1][s.Idx] != nil {
+		return errors.New("that slot is taken")
+	}
+	side.Field[s.Row-1][s.Idx] = c
+	return nil
+}
+
+// Remove takes the card at s off the table and returns it.
+func (t *Table) Remove(s Spot) *Card {
+	c := t.At(s)
+	if c == nil {
+		return nil
+	}
+	side := t.P[s.Player]
+	if s.Row == Hand {
+		side.Hand = append(side.Hand[:s.Idx], side.Hand[s.Idx+1:]...)
+	} else {
+		side.Field[s.Row-1][s.Idx] = nil
+	}
+	return c
+}
+
+// Move moves the card at from to an empty field slot or a hand (either player's).
+func (t *Table) Move(from, to Spot) error {
+	c := t.At(from)
+	if c == nil {
+		return errors.New("no card there")
+	}
+	if to.Row != Hand && t.At(to) != nil {
+		return errors.New("that slot is taken")
+	}
+	if !t.valid(to) && to.Row != Hand {
+		return errors.New("no such spot")
+	}
+	t.Remove(from)
+	if to.Row == Hand {
+		to.Idx = len(t.P[to.Player].Hand)
+	}
+	return t.Put(to, c)
+}
+
+// HQ returns p's Headquarters, wherever it is, or nil.
+func (t *Table) HQ(p int) *Card {
+	for _, row := range t.P[p].Field {
+		for _, c := range row {
+			if c != nil && c.Name == Headquarters.Name {
+				return c
+			}
+		}
+	}
+	return nil
+}

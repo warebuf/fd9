@@ -1,6 +1,5 @@
-// fd9: a bare-bones card duel where both players plan at the same time. You play both sides on
-// one screen. The rules live in package duel; this file only draws the board and turns clicks into
-// duel calls.
+// fd9: a sandbox card table. No rules: you place, move, edit and remove cards by hand, for both
+// players. The table lives in package table; this file draws it and turns clicks into edits.
 package main
 
 import (
@@ -17,7 +16,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"golang.org/x/image/font/gofont/goregular"
 
-	"github.com/warebuf/fd9/duel"
+	"github.com/warebuf/fd9/table"
 )
 
 // Layout. Player 2 is on top, Player 1 on the bottom; each side has hand, spells, buildings, units
@@ -26,25 +25,18 @@ const (
 	screenW, screenH = 1280, 836
 	cardW, cardH     = 66, 90
 	rowH             = 100
-	pitch            = 104 // zone spacing
+	pitch            = 104 // slot spacing
 	boardX           = 70
-	sideX            = boardX + duel.Zones*pitch + 6
+	sideX            = boardX + table.Zones*pitch + 6
+	handW            = sideX + 250 - boardX
 	panelX           = 880
+	panelW           = screenW - panelX - 12
 	bandY, bandH     = 402, 34
-)
-
-type row int
-
-const (
-	rowHand row = iota
-	rowSpells
-	rowBuildings
-	rowUnits
 )
 
 var rowNames = [...]string{"HAND", "SPELLS", "BUILD", "UNITS"}
 
-func rowY(p int, r row) float32 {
+func rowY(p int, r table.Row) float32 {
 	if p == 1 {
 		return 6 + float32(r)*rowH
 	}
@@ -54,22 +46,19 @@ func rowY(p int, r row) float32 {
 var (
 	colBG       = color.RGBA{18, 38, 30, 255}
 	colZone     = color.RGBA{60, 90, 75, 255}
-	colActive   = color.RGBA{28, 54, 42, 255}
 	colPanel    = color.RGBA{24, 28, 34, 255}
 	colText     = color.RGBA{230, 230, 220, 255}
 	colDim      = color.RGBA{150, 160, 150, 255}
 	colInk      = color.RGBA{20, 20, 20, 255}
 	colSelect   = color.RGBA{255, 220, 60, 255}
-	colTarget   = color.RGBA{240, 80, 60, 255}
 	colError    = color.RGBA{255, 120, 100, 255}
 	colButton   = color.RGBA{50, 70, 100, 255}
 	colButtonHi = color.RGBA{70, 100, 140, 255}
-	colBack     = color.RGBA{90, 55, 35, 255}
-	kindColors  = map[duel.Kind]color.RGBA{
-		duel.Unit:     {205, 165, 95, 255},
-		duel.Building: {125, 135, 165, 255},
-		duel.Spell:    {50, 155, 125, 255},
-		duel.Trap:     {175, 70, 145, 255},
+	kindColors  = map[table.Kind]color.RGBA{
+		table.Unit:     {205, 165, 95, 255},
+		table.Building: {125, 135, 165, 255},
+		table.Spell:    {50, 155, 125, 255},
+		table.Trap:     {175, 70, 145, 255},
 	}
 )
 
@@ -112,21 +101,6 @@ func (r rect) has(x, y int) bool {
 	return fx >= r.x && fx < r.x+r.w && fy >= r.y && fy < r.y+r.h
 }
 
-// spot is a card on the board or in a hand.
-type spot struct {
-	player int
-	row    row
-	idx    int
-}
-
-type mode int
-
-const (
-	modeIdle mode = iota
-	modeAttack
-	modeTarget // picking one of your units for a Targeted spell
-)
-
 type button struct {
 	label string
 	r     rect
@@ -134,567 +108,355 @@ type button struct {
 }
 
 type Game struct {
-	d       *duel.Duel
-	sel     *spot
-	mode    mode
+	t       *table.Table
+	rng     *rand.Rand
+	history []*table.Table // for undo
+	sel     *table.Spot    // the selected card
+	adding  *table.Spot    // an empty spot picked to add a card to
+	hover   *table.Spot
 	msg     string
-	hover   *spot
 	buttons []button
-	play    func()                 // Space: the selected card's main action
-	next    func()                 // Enter: end the plan, or pass
-	castOn  func(target int) error // modeTarget: casts the selected spell on a unit zone
 }
 
-func newGame() *Game {
-	d := duel.New(duel.StarterDeck(), duel.StarterDeck(), rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
-	return &Game{d: d}
-}
-
-// actor is the player with priority in battle. While planning both players act, and it is -1.
-func (g *Game) actor() int {
-	if g.d.Phase == duel.Plan {
-		return -1
-	}
-	return g.d.Priority
-}
-
-func (g *Game) reset() {
-	g.sel, g.mode, g.castOn = nil, modeIdle, nil
-}
-
-// act reports an engine error, or clears the selection after a successful action.
-func (g *Game) act(err error) {
-	if err != nil {
+// edit runs f, saving the table first so it can be undone.
+func (g *Game) edit(f func() error) {
+	snap := g.t.Clone()
+	if err := f(); err != nil {
 		g.msg = err.Error()
 		return
 	}
+	g.history = append(g.history, snap)
+	if len(g.history) > 500 {
+		g.history = g.history[1:]
+	}
 	g.msg = ""
-	g.reset()
 }
 
-func (g *Game) card(s spot) *duel.CardDef {
-	p := g.d.P[s.player]
-	switch s.row {
-	case rowHand:
-		return p.Hand[s.idx]
-	case rowSpells:
-		return p.Spells[s.idx].Card
-	case rowBuildings:
-		return p.Buildings[s.idx].Card
+func (g *Game) undo() {
+	if n := len(g.history); n > 0 {
+		g.t, g.history = g.history[n-1], g.history[:n-1]
+		g.sel, g.adding, g.msg = nil, nil, ""
 	}
-	return p.Units[s.idx].Card
-}
-
-// arrived is the turn the field card at s came into play.
-func (g *Game) arrived(s spot) int {
-	p := g.d.P[s.player]
-	switch s.row {
-	case rowSpells:
-		return p.Spells[s.idx].Turn
-	case rowBuildings:
-		return p.Buildings[s.idx].Turn
-	}
-	return p.Units[s.idx].Turn
-}
-
-func (g *Game) faceDown(s spot) bool {
-	return s.row == rowSpells
 }
 
 func handStep(n int) float32 {
 	if n <= 1 {
 		return 0
 	}
-	return min(cardW+8, float32(sideX+250-boardX-cardW)/float32(n-1))
+	return min(cardW+8, float32(handW-cardW)/float32(n-1))
 }
 
-func (g *Game) handRect(p, i int) rect {
-	return rect{boardX + float32(i)*handStep(len(g.d.P[p].Hand)), rowY(p, rowHand), cardW, cardH}
-}
-
-// cardRect is where the card at s is drawn. Defense-position units lie sideways.
-func (g *Game) cardRect(s spot) rect {
-	y := rowY(s.player, s.row)
-	if s.row == rowHand {
-		return g.handRect(s.player, s.idx)
+// slotRect is the outline of a spot: a field slot, or a whole hand row.
+func slotRect(s table.Spot) rect {
+	y := rowY(s.Player, s.Row)
+	if s.Row == table.Hand {
+		return rect{boardX, y, handW, cardH}
 	}
-	x := boardX + float32(s.idx)*pitch
-	if s.row == rowUnits && g.d.P[s.player].Units[s.idx].Pos != duel.FaceUpAttack {
-		return rect{x + 3, y + (cardH-cardW)/2, cardH, cardW}
-	}
-	return rect{x + (pitch-4-cardW)/2, y, cardW, cardH}
+	return rect{boardX + float32(s.Idx)*pitch, y, pitch - 4, cardH}
 }
 
-// spots lists every card on the board, both hands included, bottom-most first. Everything is
-// shown to both players.
-func (g *Game) spots() []spot {
-	var ss []spot
+func (g *Game) cardRect(s table.Spot) rect {
+	y := rowY(s.Player, s.Row)
+	if s.Row == table.Hand {
+		return rect{boardX + float32(s.Idx)*handStep(len(g.t.P[s.Player].Hand)), y, cardW, cardH}
+	}
+	return rect{boardX + float32(s.Idx)*pitch + (pitch-4-cardW)/2, y, cardW, cardH}
+}
+
+// cards lists every card's spot, bottom-most first.
+func (g *Game) cards() []table.Spot {
+	var ss []table.Spot
 	for p := range 2 {
-		pl := g.d.P[p]
-		for i := range pl.Hand {
-			ss = append(ss, spot{p, rowHand, i})
+		for i := range g.t.P[p].Hand {
+			ss = append(ss, table.Spot{Player: p, Row: table.Hand, Idx: i})
 		}
-		for i := range duel.Zones {
-			if pl.Spells[i] != nil {
-				ss = append(ss, spot{p, rowSpells, i})
-			}
-			if pl.Buildings[i] != nil {
-				ss = append(ss, spot{p, rowBuildings, i})
-			}
-			if pl.Units[i] != nil {
-				ss = append(ss, spot{p, rowUnits, i})
+		for r := table.Spells; r <= table.Units; r++ {
+			for i := range table.Zones {
+				if s := (table.Spot{Player: p, Row: r, Idx: i}); g.t.At(s) != nil {
+					ss = append(ss, s)
+				}
 			}
 		}
 	}
 	return ss
 }
 
-func (g *Game) hit(x, y int) *spot {
-	ss := g.spots()
+// hit returns the card under the mouse, or else the empty slot or hand row under it.
+func (g *Game) hit(x, y int) (card *table.Spot, empty *table.Spot) {
+	ss := g.cards()
 	for i := len(ss) - 1; i >= 0; i-- {
 		if g.cardRect(ss[i]).has(x, y) {
-			return &ss[i]
+			return &ss[i], nil
 		}
 	}
-	return nil
+	for p := range 2 {
+		if s := (table.Spot{Player: p, Row: table.Hand, Idx: len(g.t.P[p].Hand)}); slotRect(s).has(x, y) {
+			return nil, &s
+		}
+		for r := table.Spells; r <= table.Units; r++ {
+			for i := range table.Zones {
+				if s := (table.Spot{Player: p, Row: r, Idx: i}); slotRect(s).has(x, y) {
+					return nil, &s
+				}
+			}
+		}
+	}
+	return nil, nil
+}
+
+func step() int {
+	if ebiten.IsKeyPressed(ebiten.KeyShift) {
+		return 5
+	}
+	return 1
 }
 
 func (g *Game) makeButtons() {
-	d := g.d
-	g.buttons, g.play, g.next = nil, nil, nil
-	add := func(label string, act func()) {
-		y := float32(250 + len(g.buttons)*40)
-		g.buttons = append(g.buttons, button{label, rect{panelX, y, screenW - panelX - 12, 34}, act})
-	}
-	// play adds a card action; the first one is bound to Space
-	play := func(label string, act func()) {
-		if g.play == nil {
-			g.play = act
-			label += "  [Space]"
-		}
-		add(label, act)
-	}
-	// end adds the button that ends this step, bound to Enter
-	end := func(label string, act func()) {
-		g.next = act
-		add(label+"  [Enter]", act)
-	}
-	if d.Winner >= 0 {
-		end("New duel", func() { *g = *newGame() })
-		return
-	}
-	v := g.actor()
-	if g.mode == modeTarget {
-		add("Cancel  [Esc]", g.reset)
-		return
-	}
-	// cast casts c now, or first asks for a target
-	cast := func(c *duel.CardDef, castOn func(target int) error) {
-		if !c.Targeted() {
-			g.act(castOn(-1))
-			return
-		}
-		g.mode, g.castOn = modeTarget, castOn
-		g.msg = "Click one of your units to cast " + c.Name + " on."
-	}
-	if d.Phase == duel.Battle {
-		if g.mode == modeAttack {
-			add("Attack Headquarters", func() { g.act(d.DeclareAttack(g.sel.idx, -1)) })
-			add("Cancel  [Esc]", g.reset)
-			return
-		}
-		if s := g.sel; s != nil {
-			c := g.card(*s)
-			switch {
-			case s.row == rowHand && c.Kind == duel.Spell:
-				play("Cast", func() { cast(c, func(t int) error { return d.BattleCast(s.idx, t) }) })
-			case s.row == rowSpells && c.Kind == duel.Spell:
-				play("Cast", func() { cast(c, func(t int) error { return d.BattleCastSet(s.idx, t) }) })
-			case s.row == rowSpells && contains(d.TrapsReady(v), s.idx) && d.TrapTarget(v) >= 0:
-				play("Activate", func() { g.act(d.ActivateTrap(s.idx)) })
-			case s.row == rowUnits && !d.P[v].Units[s.idx].Attacked:
-				play("Attack", func() { g.mode = modeAttack; g.msg = "Click a unit, or a building if they have none, to attack." })
-			}
-		}
-		if len(d.Stack) > 0 {
-			end("Let it resolve", func() { g.act(d.Pass()) })
-		} else {
-			end("Pass", func() { g.act(d.Pass()) })
-		}
-		return
-	}
-	if s := g.sel; s != nil {
-		c, p := g.card(*s), s.player
-		switch s.row {
-		case rowHand:
-			switch c.Kind {
-			case duel.Unit:
-				play("Summon", func() { g.act(d.Summon(p, s.idx)) })
-			case duel.Building:
-				play("Build", func() { g.act(d.Build(p, s.idx)) })
-			case duel.Spell:
-				play("Cast", func() { cast(c, func(t int) error { return d.CastSpell(p, s.idx, t) }) })
-				play("Set", func() { g.act(d.SetSpell(p, s.idx)) })
-			case duel.Trap:
-				play("Set", func() { g.act(d.SetSpell(p, s.idx)) })
-			}
-		case rowUnits:
-			u := d.P[p].Units[s.idx]
-			if u.Turn == d.Turn || u.Change {
-				break
-			}
-			if u.Pos == duel.FaceUpAttack {
-				play("Switch to defense", func() { g.act(d.ChangePosition(p, s.idx)) })
-			} else {
-				play("Switch to attack", func() { g.act(d.ChangePosition(p, s.idx)) })
-			}
-		case rowSpells:
-			if sp := d.P[p].Spells[s.idx]; c.Kind == duel.Spell && !sp.Cast {
-				play("Cast", func() { cast(c, func(t int) error { return d.CastSetSpell(p, s.idx, t) }) })
-			}
-		case rowBuildings:
-			switch c.Effect {
-			case duel.StoreCharge:
-				play(fmt.Sprintf("Use charge (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseCharge(p, s.idx)) })
-			case duel.DrawSpell:
-				play(fmt.Sprintf("Draw a spell (%d left)", d.P[p].Buildings[s.idx].Charges), func() { g.act(d.UseDrawSpell(p, s.idx)) })
-			}
-		}
-	}
-	end("End plan", func() { g.act(d.EndPlan()) })
-}
-
-func contains(zs []int, z int) bool {
-	for _, x := range zs {
-		if x == z {
-			return true
-		}
-	}
-	return false
-}
-
-func (g *Game) clickBoard(s *spot) {
-	d := g.d
-	v := g.actor()
-	if g.mode == modeAttack {
-		switch {
-		case s == nil || s.player == v:
-		case s.row == rowUnits:
-			g.act(d.DeclareAttack(g.sel.idx, s.idx))
-		case s.row == rowBuildings:
-			g.act(d.DeclareBuildingAttack(g.sel.idx, s.idx))
-		}
-		return
-	}
-	if g.mode == modeTarget {
-		if s != nil && s.player == g.sel.player && s.row == rowUnits {
-			g.act(g.castOn(s.idx))
-		}
-		return
-	}
-	g.msg = ""
-	// planning: any card of either player's that can do something; in battle: the priority
-	// player's units, spells and traps
-	ok := s != nil
-	switch {
-	case !ok:
-	case d.Phase == duel.Plan:
-		ok = s.row != rowBuildings || g.card(*s).Effect == duel.StoreCharge || g.card(*s).Effect == duel.DrawSpell
-	default:
-		ok = s.player == v && (s.row == rowUnits || s.row == rowHand && g.card(*s).Kind == duel.Spell || s.row == rowSpells)
-	}
-	if !ok {
+	g.buttons = nil
+	if g.sel != nil && g.t.At(*g.sel) == nil {
 		g.sel = nil
-		return
 	}
-	g.sel = s
+	if g.hover != nil && g.t.At(*g.hover) == nil {
+		g.hover = nil
+	}
+	btn := func(label string, r rect, act func()) { g.buttons = append(g.buttons, button{label, r, act}) }
+
+	// action counters, beside each side's building row
+	for p := range 2 {
+		s := g.t.P[p]
+		y := rowY(p, table.Buildings)
+		counter := func(dy float32, v *int, low int) {
+			btn("−", rect{sideX + 70, y + dy, 26, 22}, func() {
+				g.edit(func() error { *v = max(low, *v-step()); return nil })
+			})
+			btn("+", rect{sideX + 100, y + dy, 26, 22}, func() {
+				g.edit(func() error { *v += step(); return nil })
+			})
+		}
+		counter(24, &s.Actions, 0)
+		counter(50, &s.MaxActions, 0)
+		btn("Refill", rect{sideX + 136, y + 24, 60, 48}, func() {
+			g.edit(func() error { s.Actions = s.MaxActions; return nil })
+		})
+
+		// deck, beside the spell row
+		y = rowY(p, table.Spells)
+		btn("Draw", rect{sideX, y + 30, 70, 30}, func() { g.edit(func() error { return g.t.Draw(p) }) })
+		btn("Draw spell", rect{sideX + 162, y + 30, 90, 30}, func() { g.edit(func() error { return g.t.DrawSpell(p, g.rng) }) })
+		btn("Shuffle", rect{sideX + 76, y + 30, 80, 30}, func() {
+			g.edit(func() error { g.t.Shuffle(p, g.rng); return nil })
+		})
+	}
+
+	// panel
+	full := func(i int, label string, act func()) {
+		btn(label, rect{panelX, 300 + float32(i)*40, panelW, 34}, act)
+	}
+	switch {
+	case g.adding != nil:
+		to := *g.adding
+		colW := float32(panelW-6) / 2
+		for i, tmpl := range table.Pool {
+			r := rect{panelX + float32(i%2)*(colW+6), 40 + float32(i/2)*30, colW, 26}
+			btn(tmpl.Name, r, func() {
+				g.edit(func() error { return g.t.Put(to, table.Make(tmpl)) })
+				g.adding = nil
+			})
+		}
+		btn("Cancel  [Esc]", rect{panelX, 40 + float32((len(table.Pool)+1)/2)*30 + 8, panelW, 30}, func() { g.adding = nil })
+	case g.sel != nil:
+		s := *g.sel
+		c := g.t.At(s)
+		stat := func(i int, v *int) {
+			y := 150 + float32(i)*32
+			btn("−", rect{panelX + 150, y, 40, 26}, func() { g.edit(func() error { *v -= step(); return nil }) })
+			btn("+", rect{panelX + 196, y, 40, 26}, func() { g.edit(func() error { *v += step(); return nil }) })
+		}
+		stat(0, &c.ATK)
+		stat(1, &c.HP)
+		stat(2, &c.Charges)
+		stat(3, &c.Cost)
+		full(0, "Remove  [Del]", func() {
+			g.edit(func() error { g.t.Remove(s); return nil })
+			g.sel = nil
+		})
+		full(1, "Copy to hand", func() {
+			g.edit(func() error { n := *c; return g.t.Put(table.Spot{Player: s.Player, Row: table.Hand}, &n) })
+		})
+		full(2, fmt.Sprintf("To top of Player %d's deck", s.Player+1), func() {
+			g.edit(func() error { return g.t.ToDeck(s, s.Player) })
+			g.sel = nil
+		})
+		full(3, "Deselect  [Esc]", func() { g.sel = nil })
+	}
+	btn("Undo  [Ctrl+Z]", rect{panelX, screenH - 80, panelW, 30}, g.undo)
+	btn("Reset table", rect{panelX, screenH - 44, panelW, 30}, func() {
+		g.edit(func() error { g.t = table.New(g.rng); return nil })
+		g.sel, g.adding = nil, nil
+	})
+}
+
+func (g *Game) click(card, empty *table.Spot) {
+	switch {
+	case card != nil:
+		g.sel, g.adding, g.msg = card, nil, ""
+	case empty != nil && g.sel != nil:
+		from, to := *g.sel, *empty
+		g.edit(func() error { return g.t.Move(from, to) })
+		g.sel = nil
+	case empty != nil:
+		g.adding, g.msg = empty, ""
+	default:
+		g.sel, g.adding = nil, nil
+	}
 }
 
 func (g *Game) Update() error {
 	mx, my := ebiten.CursorPosition()
-	g.hover = g.hit(mx, my)
+	card, empty := g.hit(mx, my)
+	g.hover = card
 	g.makeButtons()
-	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	ctrl := ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
 	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeySpace) && g.play != nil:
-		g.play()
-	case (inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)) && g.next != nil:
-		g.reset()
-		g.next()
+	case ctrl && inpututil.IsKeyJustPressed(ebiten.KeyZ):
+		g.undo()
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
-		g.reset()
-	case click:
-		clicked := false
+		g.sel, g.adding = nil, nil
+	case (inpututil.IsKeyJustPressed(ebiten.KeyDelete) || inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) && g.sel != nil:
+		s := *g.sel
+		g.edit(func() error { g.t.Remove(s); return nil })
+		g.sel = nil
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		for _, b := range g.buttons {
 			if b.r.has(mx, my) {
 				b.act()
-				clicked = true
-				break
+				g.makeButtons()
+				return nil
 			}
 		}
-		if !clicked {
-			g.clickBoard(g.hover)
-		}
+		g.click(card, empty)
 	}
-	g.hover = g.hit(mx, my) // the action may have moved or removed the hovered card
 	g.makeButtons()
 	return nil
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
-	d := g.d
-	v := g.actor()
 	screen.Fill(colBG)
-
-	// board
 	for p := range 2 {
-		if (v == -1 || p == v) && d.Winner < 0 {
-			vector.FillRect(screen, 0, rowY(p, rowHand)-4, sideX+254, rowH, colActive, false)
-		}
-		for r := rowSpells; r <= rowUnits; r++ {
+		for r := table.Hand; r <= table.Units; r++ {
 			y := rowY(p, r)
 			drawText(screen, rowNames[r], faceTiny, 8, y+cardH/2-6, colDim)
-			for i := range duel.Zones {
-				vector.StrokeRect(screen, boardX+float32(i)*pitch, y, pitch-4, cardH, 1, colZone, false)
+			if r == table.Hand {
+				vector.StrokeRect(screen, boardX, y, handW, cardH, 1, colZone, false)
+				continue
+			}
+			for i := range table.Zones {
+				sr := slotRect(table.Spot{Player: p, Row: r, Idx: i})
+				vector.StrokeRect(screen, sr.x, sr.y, sr.w, sr.h, 1, colZone, false)
 			}
 		}
-		drawText(screen, rowNames[rowHand], faceTiny, 8, rowY(p, rowHand)+cardH/2-6, colDim)
 		g.drawSide(screen, p)
 	}
-	for _, s := range g.spots() {
+	if a := g.adding; a != nil {
+		r := slotRect(*a)
+		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 3, colSelect, false)
+	}
+	for _, s := range g.cards() {
 		g.drawCard(screen, s)
 	}
-	g.drawAttacks(screen)
-
-	// phase band
-	status := fmt.Sprintf("Turn %d · %s first", d.Turn, duel.Name(d.First()))
-	if d.Phase == duel.Battle {
-		status = fmt.Sprintf("Turn %d · %s has priority", d.Turn, duel.Name(d.Priority))
-	}
-	drawText(screen, status, faceMid, boardX, bandY+8, colText)
-	for i, ph := range []duel.Phase{duel.Plan, duel.Battle} {
-		r := rect{boardX + 250 + float32(i)*96, bandY + 4, 90, bandH - 8}
-		c := colZone
-		if ph == d.Phase {
-			c = colSelect
-		}
-		vector.FillRect(screen, r.x, r.y, r.w, r.h, c, false)
-		drawText(screen, ph.String(), faceSmall, r.x+10, r.y+6, colInk)
-	}
-
+	drawText(screen, "Sandbox: no rules. Click an empty slot or hand to add a card; click a card to edit it, then an empty slot or hand to move it.", faceSmall, boardX, bandY+10, colDim)
 	g.drawPanel(screen)
 }
 
-func drawBack(screen *ebiten.Image, r rect) {
-	vector.FillRect(screen, r.x, r.y, r.w, r.h, colBack, false)
-	vector.StrokeRect(screen, r.x+5, r.y+5, r.w-10, r.h-10, 2, color.RGBA{140, 95, 60, 255}, false)
-}
-
-// drawAttacks draws a line for each attack on the stack whose attacker and target are still there.
-func (g *Game) drawAttacks(screen *ebiten.Image) {
-	d := g.d
-	for _, it := range d.Stack {
-		a, p := it.Attack, it.Player
-		if a == nil || d.P[p].Units[a.Attacker] == nil {
-			continue
-		}
-		to := spot{1 - p, rowUnits, a.Target}
-		switch {
-		case a.Target == -1:
-			to = spot{1 - p, rowBuildings, duel.HQZone}
-		case a.Building:
-			to = spot{1 - p, rowBuildings, a.Target}
-		}
-		if to.row == rowUnits && d.P[1-p].Units[to.idx] == nil || to.row == rowBuildings && d.P[1-p].Buildings[to.idx] == nil {
-			continue
-		}
-		col := colTarget
-		if it.Negated {
-			col = colDim
-		}
-		from, tr := g.cardRect(spot{p, rowUnits, a.Attacker}), g.cardRect(to)
-		vector.StrokeLine(screen, from.x+from.w/2, from.y+from.h/2, tr.x+tr.w/2, tr.y+tr.h/2, 3, col, false)
-	}
-}
-
 func (g *Game) drawSide(screen *ebiten.Image, p int) {
-	pl := g.d.P[p]
-	y := rowY(p, rowUnits)
-	drawText(screen, duel.Name(p), faceMid, sideX, y+8, colText)
-	// who has priority: in battle the player acting now, while planning who acts first in battle
-	badge := ""
-	switch {
-	case g.d.Winner >= 0:
-	case g.d.Phase == duel.Battle && g.actor() == p:
-		badge = "PRIORITY"
-	case g.d.Phase == duel.Plan && g.d.First() == p:
-		badge = "FIRST"
+	s := g.t.P[p]
+	y := rowY(p, table.Units)
+	drawText(screen, fmt.Sprintf("Player %d", p+1), faceMid, sideX, y+8, colText)
+	if hq := g.t.HQ(p); hq != nil {
+		drawText(screen, fmt.Sprintf("HQ %d", hq.HP), faceBig, sideX, y+32, colText)
 	}
-	if badge != "" {
-		x := sideX + float32(text.Advance(duel.Name(p), faceMid)) + 10
-		vector.FillRect(screen, x, y+8, float32(text.Advance(badge, faceSmall))+10, 20, colSelect, false)
-		drawText(screen, badge, faceSmall, x+5, y+10, colInk)
-	}
-	if g.d.Phase == duel.Plan {
-		drawText(screen, fmt.Sprintf("Actions %d/%d", g.d.Actions[p], duel.MaxActions), faceMid, sideX, y+30, colSelect)
-	}
-	y = rowY(p, rowBuildings)
-	drawText(screen, fmt.Sprintf("Deck %d · Hand %d", len(pl.Deck), len(pl.Hand)), faceSmall, sideX, y+8, colDim)
-	drawText(screen, fmt.Sprintf("Graveyard %d", len(pl.Grave)), faceSmall, sideX, y+28, colDim)
-	if n := len(pl.Grave); n > 0 {
-		drawText(screen, "top: "+pl.Grave[n-1].Name, faceSmall, sideX, y+48, colDim)
-	}
+	y = rowY(p, table.Buildings)
+	drawText(screen, "Actions", faceSmall, sideX, y+4, colDim)
+	drawText(screen, fmt.Sprintf("now %d", s.Actions), faceMid, sideX, y+26, colText)
+	drawText(screen, fmt.Sprintf("max %d", s.MaxActions), faceMid, sideX, y+52, colText)
+	y = rowY(p, table.Spells)
+	drawText(screen, fmt.Sprintf("Deck %d", len(s.Deck)), faceMid, sideX, y+6, colText)
 }
 
-func (g *Game) drawCard(screen *ebiten.Image, s spot) {
-	d := g.d
+func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 	r := g.cardRect(s)
-	c := g.card(s)
-	if g.faceDown(s) {
-		drawBack(screen, r)
-		drawText(screen, c.Name, faceTiny, r.x+8, r.y+r.h-20, color.RGBA{200, 170, 140, 255})
-	} else {
-		vector.FillRect(screen, r.x, r.y, r.w, r.h, kindColors[c.Kind], false)
-		for i, line := range wrap(c.Name, faceSmall, float64(r.w-8)) {
-			if i < 3 {
-				drawText(screen, line, faceSmall, r.x+4, r.y+3+float32(i)*13, colInk)
-			}
-		}
-		if c != duel.Headquarters {
-			drawText(screen, fmt.Sprintf("Cost %d", c.Cost), faceTiny, r.x+4, r.y+r.h-30, colInk)
-		}
-		switch {
-		case c.Kind == duel.Unit:
-			atk, hp := c.ATK, c.HP
-			if s.row == rowUnits {
-				atk, hp = d.ATK(s.player, s.idx), d.HP(s.player, s.idx)-d.P[s.player].Units[s.idx].Damage
-			}
-			drawText(screen, fmt.Sprintf("%d/%d", atk, hp), faceTiny, r.x+4, r.y+r.h-16, colInk)
-		case c == duel.Headquarters:
-			drawText(screen, fmt.Sprintf("HP %d · Chg %d", d.P[s.player].HQ, d.P[s.player].Buildings[s.idx].Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
-		case s.row == rowBuildings && c.Charging():
-			b := d.P[s.player].Buildings[s.idx]
-			drawText(screen, fmt.Sprintf("HP %d · Chg %d", b.HP, b.Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
-		case s.row == rowBuildings && c.Effect == duel.DrawSpell:
-			b := d.P[s.player].Buildings[s.idx]
-			drawText(screen, fmt.Sprintf("HP %d · Uses %d", b.HP, b.Charges), faceTiny, r.x+4, r.y+r.h-16, colInk)
-		case s.row == rowBuildings:
-			drawText(screen, fmt.Sprintf("HP %d", d.P[s.player].Buildings[s.idx].HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
-		default:
-			drawText(screen, strings.ToUpper(c.Kind.String()), faceTiny, r.x+4, r.y+r.h-16, colInk)
+	c := g.t.At(s)
+	vector.FillRect(screen, r.x, r.y, r.w, r.h, kindColors[c.Kind], false)
+	for i, line := range wrap(c.Name, faceSmall, float64(r.w-8)) {
+		if i < 3 {
+			drawText(screen, line, faceSmall, r.x+4, r.y+3+float32(i)*13, colInk)
 		}
 	}
-
-	// this turn's plans, and units that already attacked
-	if d.Winner < 0 {
-		tag := ""
-		switch {
-		case d.Phase == duel.Battle:
-			if s.row == rowUnits && d.P[s.player].Units[s.idx].Attacked {
-				tag = "ATTACKED"
-			}
-		case s.row == rowUnits && d.P[s.player].Units[s.idx].Change:
-			tag = map[duel.Pos]string{duel.FaceUpAttack: "→ DEF", duel.FaceUpDefense: "→ ATK"}[d.P[s.player].Units[s.idx].Pos]
-		case s.row == rowSpells && d.P[s.player].Spells[s.idx].Cast:
-			tag = "CAST"
-		case s.row != rowHand && g.arrived(s) == d.Turn:
-			tag = "NEW"
-		}
-		if tag != "" {
-			vector.FillRect(screen, r.x, r.y-12, float32(text.Advance(tag, faceTiny))+6, 13, colSelect, false)
-			drawText(screen, tag, faceTiny, r.x+3, r.y-12, colInk)
-		}
+	if c.Charges != 0 {
+		drawText(screen, fmt.Sprintf("Chg %d", c.Charges), faceTiny, r.x+4, r.y+r.h-44, colInk)
 	}
-
-	hl := color.Color(nil)
-	v := g.actor()
+	if c.Name != table.Headquarters.Name {
+		drawText(screen, fmt.Sprintf("Cost %d", c.Cost), faceTiny, r.x+4, r.y+r.h-30, colInk)
+	}
+	switch c.Kind {
+	case table.Unit:
+		drawText(screen, fmt.Sprintf("%d/%d", c.ATK, c.HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
+	case table.Building:
+		drawText(screen, fmt.Sprintf("HP %d", c.HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
+	default:
+		drawText(screen, strings.ToUpper(c.Kind.String()), faceTiny, r.x+4, r.y+r.h-16, colInk)
+	}
 	switch {
-	case g.mode == modeAttack && s.player != v && (s.row == rowUnits || s.row == rowBuildings && !d.HasUnits(s.player)):
-		hl = colTarget
-	case g.mode == modeTarget && s.player == g.sel.player && s.row == rowUnits:
-		hl = colTarget
 	case g.sel != nil && *g.sel == s:
-		hl = colSelect
+		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 3, colSelect, false)
 	case g.hover != nil && *g.hover == s:
-		hl = colText
-	}
-	if hl != nil {
-		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 3, hl, false)
+		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 2, colText, false)
 	}
 }
 
 func (g *Game) drawPanel(screen *ebiten.Image) {
-	d := g.d
 	vector.FillRect(screen, panelX-10, 0, screenW-panelX+10, screenH, colPanel, false)
-	w := float64(screenW - panelX - 12)
-
-	// card info: hovered card, else the selected one
-	s := g.hover
-	if s == nil {
-		s = g.sel
-	}
 	switch {
-	case s != nil:
-		c := g.card(*s)
-		y := float32(12)
-		drawText(screen, c.Name, faceBig, panelX, y, kindColors[c.Kind])
-		y += 30
+	case g.adding != nil:
+		a := g.adding
+		drawText(screen, fmt.Sprintf("Add to Player %d's %s", a.Player+1, a.Row), faceMid, panelX, 12, colText)
+	case g.sel != nil || g.hover != nil:
+		s := g.sel
+		if s == nil {
+			s = g.hover
+		}
+		c := g.t.At(*s)
+		drawText(screen, c.Name, faceBig, panelX, 12, kindColors[c.Kind])
 		info := c.Kind.String()
-		if c != duel.Headquarters {
-			info = fmt.Sprintf("%s · Cost %d", c.Kind, c.Cost)
+		if c.Name != table.Headquarters.Name {
+			info += fmt.Sprintf(" · Cost %d", c.Cost)
 		}
-		if c.Kind == duel.Unit {
-			info += fmt.Sprintf(" · %s · ATK %d / HP %d", c.Type, c.ATK, c.HP)
-			if s.row == rowUnits {
-				u := d.P[s.player].Units[s.idx]
-				pos := map[duel.Pos]string{duel.FaceUpAttack: "attack", duel.FaceUpDefense: "defense"}[u.Pos]
-				info += fmt.Sprintf("\nOn the field in %s (ATK %d / HP %d)", pos, d.ATK(s.player, s.idx), d.HP(s.player, s.idx))
-				if u.Damage > 0 {
-					info += fmt.Sprintf(" · %d damage this turn", u.Damage)
-				}
+		if c.Type != "" {
+			info += " · " + c.Type
+		}
+		drawText(screen, info, faceSmall, panelX, 42, colDim)
+		y := float32(62)
+		for _, line := range wrap(c.Text, faceSmall, panelW) {
+			drawText(screen, line, faceSmall, panelX, y, colText)
+			y += 16
+		}
+		if g.sel != nil {
+			for i, st := range []struct {
+				name string
+				v    int
+			}{{"ATK", c.ATK}, {"HP", c.HP}, {"Charges", c.Charges}, {"Cost", c.Cost}} {
+				drawText(screen, fmt.Sprintf("%s  %d", st.name, st.v), faceMid, panelX, 154+float32(i)*32, colText)
 			}
-		}
-		if s.row == rowSpells {
-			info += " · set face-down"
-		}
-		if c == duel.Headquarters {
-			info += fmt.Sprintf(" · %d / %d HP", d.P[s.player].HQ, duel.StartHQ)
-		} else if c.Kind == duel.Building {
-			hp := c.HP
-			if s.row == rowBuildings {
-				hp = d.P[s.player].Buildings[s.idx].HP
-			}
-			info += fmt.Sprintf(" · %d / %d HP", hp, c.HP)
-		}
-		for _, line := range wrap(info, faceSmall, w) {
-			drawText(screen, line, faceSmall, panelX, y, colDim)
-			y += 17
-		}
-		y += 6
-		for _, line := range wrap(c.Text, faceMid, w) {
-			drawText(screen, line, faceMid, panelX, y, colText)
-			y += 20
+			drawText(screen, "Shift = ±5. Click an empty slot or hand to move it.", faceSmall, panelX, 282, colDim)
 		}
 	default:
-		drawText(screen, "Hover a card to read it.", faceMid, panelX, 12, colDim)
+		for i, line := range wrap("Click an empty slot or a hand to add a card. Click a card to edit its ATK, HP, charges and cost, remove it, or move it. Each player's actions are beside their building row. Hold Shift for steps of 5.", faceMid, panelW) {
+			drawText(screen, line, faceMid, panelX, 12+float32(i)*20, colDim)
+		}
 	}
-
-	// prompt / error
-	msg, col := g.msg, colError
-	switch {
-	case d.Winner == duel.Tie:
-		msg, col = "It's a draw!", colSelect
-	case d.Winner >= 0:
-		msg, col = duel.Name(d.Winner)+" wins!", colSelect
-	case d.Phase == duel.Battle && len(d.Stack) > 0 && msg == "":
-		msg, col = "Respond with a spell, trap or attack, or let it resolve.", colSelect
-	case d.Phase == duel.Battle && msg == "":
-		msg, col = "Attack with one unit, cast a spell, or pass.", colSelect
-	case g.mode != modeIdle:
-		col = colSelect
+	if g.msg != "" {
+		drawText(screen, g.msg, faceMid, panelX, screenH-110, colError)
 	}
-	drawText(screen, msg, faceMid, panelX, 222, col)
-
 	mx, my := ebiten.CursorPosition()
 	for _, b := range g.buttons {
 		c := colButton
@@ -702,32 +464,8 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 			c = colButtonHi
 		}
 		vector.FillRect(screen, b.r.x, b.r.y, b.r.w, b.r.h, c, false)
-		drawText(screen, b.label, faceMid, b.r.x+10, b.r.y+8, colText)
-	}
-
-	// the stack, top first: battle has at most two buttons above it
-	if len(d.Stack) > 0 {
-		y := float32(250 + 3*40)
-		drawText(screen, "STACK (top resolves first)", faceSmall, panelX, y, colSelect)
-		for i := len(d.Stack) - 1; i >= 0 && y < 470; i-- {
-			y += 18
-			drawText(screen, d.Describe(d.Stack[i]), faceSmall, panelX, y, colText)
-		}
-	}
-
-	// log, newest at the bottom
-	top := float32(250 + 6*40 + 10)
-	vector.StrokeLine(screen, panelX, top-6, screenW-12, top-6, 1, colZone, false)
-	var lines []string
-	for _, l := range d.Log {
-		lines = append(lines, wrap(l, faceSmall, w)...)
-	}
-	n := int((screenH - top - 8) / 16)
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	for i, l := range lines {
-		drawText(screen, l, faceSmall, panelX, top+float32(i)*16, colDim)
+		tw := float32(text.Advance(b.label, faceMid))
+		drawText(screen, b.label, faceMid, b.r.x+max(6, (b.r.w-tw)/2), b.r.y+(b.r.h-16)/2, colText)
 	}
 }
 
@@ -744,7 +482,8 @@ func main() {
 	ebiten.SetWindowTitle("fd9")
 	ebiten.SetWindowSize(screenW, screenH)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	if err := ebiten.RunGame(newGame()); err != nil {
+	rng := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
+	if err := ebiten.RunGame(&Game{t: table.New(rng), rng: rng}); err != nil {
 		log.Fatal(err)
 	}
 }

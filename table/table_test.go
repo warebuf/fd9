@@ -1,0 +1,119 @@
+package table
+
+import (
+	"math/rand/v2"
+	"testing"
+)
+
+func newTable() *Table { return New(rand.New(rand.NewPCG(1, 2))) }
+
+func TestNew(t *testing.T) {
+	tb := newTable()
+	for p := range 2 {
+		if hq := tb.HQ(p); hq == nil || hq.HP != StartHQ || tb.At(Spot{p, Buildings, HQZone}) != hq {
+			t.Fatalf("player %d HQ %v", p, hq)
+		}
+		if s := tb.P[p]; s.Actions != StartMaxAP || s.MaxActions != StartMaxAP {
+			t.Fatalf("player %d actions %d/%d", p, s.Actions, s.MaxActions)
+		}
+	}
+}
+
+func TestPutMoveRemove(t *testing.T) {
+	tb := newTable()
+	k := Make(Knight)
+	if err := tb.Put(Spot{0, Hand, 0}, k); err != nil {
+		t.Fatal(err)
+	}
+	if err := tb.Move(Spot{0, Hand, 0}, Spot{0, Units, 1}); err != nil {
+		t.Fatal(err)
+	}
+	if len(tb.P[0].Hand) != 0 || tb.At(Spot{0, Units, 1}) != k {
+		t.Fatalf("hand %v unit %v", tb.P[0].Hand, tb.At(Spot{0, Units, 1}))
+	}
+	if err := tb.Put(Spot{0, Units, 1}, Make(Soldier)); err == nil {
+		t.Fatal("put a card on a taken slot")
+	}
+	if err := tb.Move(Spot{0, Units, 1}, Spot{0, Buildings, HQZone}); err == nil {
+		t.Fatal("moved onto the HQ")
+	}
+	if err := tb.Move(Spot{0, Units, 1}, Spot{1, Hand, 0}); err != nil || tb.P[1].Hand[0] != k {
+		t.Fatalf("move to the other hand: %v", err)
+	}
+	if tb.Remove(Spot{1, Hand, 0}) != k || len(tb.P[1].Hand) != 0 {
+		t.Fatal("remove from hand")
+	}
+}
+
+func TestMakeCopies(t *testing.T) {
+	a, b := Make(Soldier), Make(Soldier)
+	a.HP = 99
+	if b.HP != Soldier.HP || Soldier.HP == 99 {
+		t.Fatal("templates share state")
+	}
+}
+
+func TestClone(t *testing.T) {
+	tb := newTable()
+	tb.Put(Spot{0, Hand, 0}, Make(Soldier))
+	c := tb.Clone()
+	tb.HQ(0).HP = 1
+	tb.P[0].Hand[0].ATK = 99
+	tb.P[0].Actions = 0
+	if c.HQ(0).HP != StartHQ || c.P[0].Hand[0].ATK != Soldier.ATK || c.P[0].Actions != StartMaxAP {
+		t.Fatal("clone shares state")
+	}
+}
+
+func TestDeck(t *testing.T) {
+	tb := newTable()
+	if n := len(tb.P[0].Deck); n != 19 {
+		t.Fatalf("deck %d", n)
+	}
+	top := tb.P[0].Deck[18]
+	if err := tb.Draw(0); err != nil || len(tb.P[0].Hand) != 1 || tb.P[0].Hand[0] != top || len(tb.P[0].Deck) != 18 {
+		t.Fatalf("draw: %v", err)
+	}
+	if err := tb.ToDeck(Spot{0, Hand, 0}, 0); err != nil || len(tb.P[0].Deck) != 19 || tb.P[0].Deck[18] != top {
+		t.Fatalf("to deck: %v", err)
+	}
+	tb.P[1].Deck = nil
+	if err := tb.Draw(1); err == nil {
+		t.Fatal("drew from an empty deck")
+	}
+	c := tb.Clone()
+	tb.Draw(0)
+	if len(c.P[0].Deck) != 19 {
+		t.Fatal("clone shares the deck")
+	}
+}
+
+func TestShuffle(t *testing.T) {
+	tb := newTable()
+	before := append([]*Card(nil), tb.P[0].Deck...)
+	tb.Shuffle(0, rand.New(rand.NewPCG(3, 4)))
+	same := true
+	for i := range before {
+		same = same && before[i] == tb.P[0].Deck[i]
+	}
+	if same || len(tb.P[0].Deck) != len(before) {
+		t.Fatal("shuffle didn't change the order")
+	}
+}
+
+func TestDrawSpell(t *testing.T) {
+	tb := newTable()
+	rng := rand.New(rand.NewPCG(5, 6))
+	for range 2 { // Sharpen and Fortify
+		if err := tb.DrawSpell(0, rng); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := tb.P[0].Hand
+	if len(h) != 2 || h[0].Kind != Spell || h[1].Kind != Spell || len(tb.P[0].Deck) != 17 {
+		t.Fatalf("hand %v deck %d", h, len(tb.P[0].Deck))
+	}
+	if err := tb.DrawSpell(0, rng); err == nil {
+		t.Fatal("drew a spell from a deck with none")
+	}
+}
