@@ -13,7 +13,7 @@
 //     position changes. Nothing takes effect yet.
 //   - Battle: both plans are carried out and spells resolve. Then First gets priority. Whoever
 //     has priority may declare an attack with one unit, cast a spell (from hand with leftover
-//     actions, or set on an earlier turn), activate a set trap against an attack, or pass. What
+//     actions, or one they set, even this turn), activate a set trap against an attack, or pass. What
 //     they do goes on a stack and the opponent gets priority to respond. Declaring an attack
 //     first lets everything on the stack resolve. Passing lets the stack resolve, last in first,
 //     and the passer keeps priority; with nothing on it, passing hands priority over, and the
@@ -102,13 +102,6 @@ type Item struct {
 	Attack  *Attack
 	Spell   *SpellSlot
 	Negated bool // an attack negated by Smoke Screen
-	Chained int  // a hop of chained damage: how much it deals to the Spell's Target
-}
-
-// Chain is damage left over from a ChainDamage spell, waiting for its Player to aim it at
-// another enemy unit or let it fizzle.
-type Chain struct {
-	Player, Damage int
 }
 
 type Duel struct {
@@ -118,12 +111,10 @@ type Duel struct {
 	Actions  [2]int // Plan: each player's actions left
 	Priority int    // Battle: who acts now
 	Stack    []Item // Battle: waiting to resolve, last in first
-	Chain    *Chain // Battle: stops the Stack resolving until its Player aims it
 	Winner   int    // -1 while the duel is on, or Tie
 	Log      []string
 	lost     [2]bool
 	passes   int // Battle: passes in a row; two end the battle
-	resolver int // Battle: who let the Stack resolve, and keeps priority after
 	rng      *rand.Rand
 }
 
@@ -350,38 +341,16 @@ func (d *Duel) toSpellZone(p, hand int, cast bool, target int, kinds ...Kind) er
 	return nil
 }
 
-// checkTarget checks that a Targeted spell c is cast on one of p's units, or the opponent's if
-// it has an EnemyTarget. Units summoned this turn count. BattleOnly spells are refused while
-// planning.
+// checkTarget checks that a Targeted spell c is cast on one of p's units. Units summoned or set
+// this turn count.
 func (d *Duel) checkTarget(p int, c *CardDef, target int) error {
-	if c.BattleOnly() && d.Phase == Plan {
-		return fmt.Errorf("%s can only be cast in battle", c.Name)
-	}
-	if !c.Targeted() {
-		return nil
-	}
-	owner, want := p, "one of your units"
-	if c.EnemyTarget() {
-		owner, want = 1-p, "an enemy unit"
-	}
-	if target < 0 || target >= Zones || d.P[owner].Units[target] == nil {
-		return fmt.Errorf("%s needs %s as a target", c.Name, want)
+	if c.Targeted() && (target < 0 || target >= Zones || d.P[p].Units[target] == nil) {
+		return fmt.Errorf("%s needs one of your units as a target", c.Name)
 	}
 	return nil
 }
 
-// canTarget reports whether p's spell c has something to be cast on.
-func (d *Duel) canTarget(p int, c *CardDef) bool {
-	switch {
-	case !c.Targeted():
-		return true
-	case c.EnemyTarget():
-		return d.HasUnits(1 - p)
-	}
-	return d.HasUnits(p)
-}
-
-// CastSetSpell plans to cast a spell p set on an earlier turn. It was paid for when it was set.
+// CastSetSpell plans to cast a spell p set, this turn or earlier. It was paid for when it was set.
 // target works as in CastSpell.
 func (d *Duel) CastSetSpell(p, zone, target int) error {
 	if err := d.planning(p); err != nil {
@@ -395,8 +364,6 @@ func (d *Duel) CastSetSpell(p, zone, target int) error {
 	switch {
 	case s.Card.Kind != Spell:
 		return errors.New("traps are activated when your opponent attacks")
-	case s.Turn == d.Turn:
-		return errors.New("it was set this turn")
 	case s.Cast:
 		return errors.New("already casting it")
 	}
@@ -501,6 +468,9 @@ func (d *Duel) reveal() {
 		for _, u := range pl.Units {
 			if u != nil && u.Turn == d.Turn {
 				d.logf("%s summons %s.", Name(p), u.Card.Name)
+				if u.Card.Type == Lightning {
+					d.lightningSummoned(p)
+				}
 			}
 		}
 		for _, b := range pl.Buildings {
@@ -550,12 +520,20 @@ func (d *Duel) reveal() {
 	d.give(d.First())
 }
 
+// lightningSummoned charges p's buildings with LightningCharge: the Headquarters.
+func (d *Duel) lightningSummoned(p int) {
+	for _, b := range d.P[p].Buildings {
+		if b != nil && b.Card.Effect == LightningCharge {
+			b.Charges++
+			d.logf("%s's %s charges up (%d).", Name(p), b.Card.Name, b.Charges)
+		}
+	}
+}
+
 func (d *Duel) resolveSpell(me int, s *SpellSlot) {
 	c, opp := s.Card, 1-me
 	d.logf("%s's %s resolves.", Name(me), c.Name)
 	switch c.Effect {
-	case ChainDamage:
-		d.chainHit(me, s.Target, ChainHit)
 	case UnitATK5, UnitHP5:
 		u := d.P[me].Units[s.Target]
 		if u == nil { // destroyed by a spell that resolved first
@@ -654,30 +632,16 @@ func (d *Duel) pushed(it Item) {
 	d.give(1 - d.Priority)
 }
 
-// resolveFor lets the Stack resolve for p, who keeps Priority after. It reports whether it all
-// resolved: not if someone lost, or chained damage is waiting to be aimed, which hands Priority
-// to its caster.
-func (d *Duel) resolveFor(p int) bool {
-	d.resolver = p
-	d.resolveStack()
-	if d.settle() {
-		return false
-	}
-	if d.Chain != nil {
-		d.Priority = d.Chain.Player
-		return false
-	}
-	return true
-}
-
 // pass lets the Stack resolve, after which the passer keeps Priority; with nothing on the Stack it
 // hands Priority over, and the battle ends once both players pass in a row.
 func (d *Duel) pass() {
 	if len(d.Stack) > 0 {
-		if p := d.Priority; d.resolveFor(p) {
-			d.passes = 0
-			d.give(p)
+		d.resolveStack()
+		if d.settle() {
+			return
 		}
+		d.passes = 0
+		d.give(d.Priority)
 		return
 	}
 	d.passes++
@@ -689,18 +653,8 @@ func (d *Duel) pass() {
 }
 
 // Pass has the Priority player do nothing. Anything on the Stack resolves, and they keep Priority;
-// with nothing on it, the opponent gets Priority. With a Chain to aim, it fizzles instead, and the
-// rest of the Stack resolves for whoever let it resolve.
+// with nothing on it, the opponent gets Priority.
 func (d *Duel) Pass() error {
-	if d.Winner < 0 && d.Chain != nil {
-		d.logf("%s lets the chain fizzle.", Name(d.Chain.Player))
-		d.Chain = nil
-		if p := d.resolver; d.resolveFor(p) {
-			d.passes = 0
-			d.give(p)
-		}
-		return nil
-	}
 	if err := d.acting(); err != nil {
 		return err
 	}
@@ -720,45 +674,7 @@ func (d *Duel) acting() error {
 	if d.Phase != Battle {
 		return errors.New("only in battle")
 	}
-	if d.Chain != nil {
-		return errors.New("aim the chain at an enemy unit, or let it fizzle")
-	}
 	return nil
-}
-
-// ChainTo aims the waiting Chain at the opponent's unit in zone. The hop goes on the Stack, and
-// the opponent may respond.
-func (d *Duel) ChainTo(zone int) error {
-	if d.Winner >= 0 || d.Chain == nil {
-		return errors.New("there's no chain to aim")
-	}
-	c := d.Chain
-	if zone < 0 || zone >= Zones || d.P[1-c.Player].Units[zone] == nil {
-		return errors.New("aim it at an enemy unit")
-	}
-	d.Chain = nil
-	d.logf("%s chains %d damage to %s's %s.", Name(c.Player), c.Damage, Name(1-c.Player), d.P[1-c.Player].Units[zone].Card.Name)
-	d.pushed(Item{Player: c.Player, Spell: &SpellSlot{Card: ChainLightning, Turn: d.Turn, Cast: true, Target: zone}, Chained: c.Damage})
-	return nil
-}
-
-// chainHit deals dmg to the opponent's unit in zone for p. What it can't take waits to be aimed
-// at another enemy unit, if there is one.
-func (d *Duel) chainHit(p, zone, dmg int) {
-	opp := 1 - p
-	t := d.P[opp].Units[zone]
-	if t == nil {
-		d.logf("Its target is gone.")
-		return
-	}
-	left := d.HP(opp, zone) - t.Damage
-	d.logf("%d damage to %s's %s.", dmg, Name(opp), t.Card.Name)
-	t.Damage += dmg
-	d.checkDamage(opp, zone)
-	if extra := dmg - left; extra > 0 && d.HasUnits(opp) {
-		d.logf("%d damage is left to chain.", extra)
-		d.Chain = &Chain{Player: p, Damage: extra}
-	}
 }
 
 // ready reports why p's unit in zone can't attack, or nil if it can: it must be an
@@ -828,10 +744,8 @@ func (d *Duel) declare(a Attack) error {
 		return err
 	}
 	if len(d.Stack) > 0 {
-		if !d.resolveFor(d.Priority) {
-			if d.Chain != nil {
-				d.logf("The attack isn't declared: %s must aim the chain first.", Name(d.Chain.Player))
-			}
+		d.resolveStack()
+		if d.settle() {
 			return nil
 		}
 		// what resolved may have taken the attacker or its target
@@ -877,28 +791,19 @@ func (d *Duel) Describe(it Item) string {
 		}
 		return s
 	}
-	s := Name(it.Player) + ": " + it.Spell.Card.Name
-	if c := it.Spell.Card; c.EnemyTarget() {
-		if u := d.P[1-it.Player].Units[it.Spell.Target]; u != nil {
-			s += " at " + u.Card.Name
-		}
-		if it.Chained > 0 {
-			s += fmt.Sprintf(" (%d chained)", it.Chained)
-		}
-	}
-	return s
+	return Name(it.Player) + ": " + it.Spell.Card.Name
 }
 
 // castable reports whether p can cast a spell in battle: one in hand they can pay for, or one
-// set on an earlier turn.
+// set (this turn counts).
 func (d *Duel) castable(p int) bool {
 	for _, c := range d.P[p].Hand {
-		if c.Kind == Spell && c.Cost <= d.Actions[p] && d.canTarget(p, c) {
+		if c.Kind == Spell && c.Cost <= d.Actions[p] {
 			return true
 		}
 	}
 	for _, s := range d.P[p].Spells {
-		if s != nil && s.Card.Kind == Spell && s.Turn < d.Turn && d.canTarget(p, s.Card) {
+		if s != nil && s.Card.Kind == Spell {
 			return true
 		}
 	}
@@ -928,7 +833,7 @@ func (d *Duel) BattleCast(hand, target int) error {
 	return nil
 }
 
-// BattleCastSet has the Priority player cast a spell they set on an earlier turn. It goes on the
+// BattleCastSet has the Priority player cast a spell they set, this turn or earlier. It goes on the
 // Stack, and the opponent may respond. target works as in CastSpell.
 func (d *Duel) BattleCastSet(zone, target int) error {
 	if err := d.acting(); err != nil {
@@ -943,8 +848,6 @@ func (d *Duel) BattleCastSet(zone, target int) error {
 	switch {
 	case s.Card.Kind != Spell:
 		return errors.New("activate a trap instead")
-	case s.Turn == d.Turn:
-		return errors.New("it was set this turn")
 	}
 	if err := d.checkTarget(p, s.Card, target); err != nil {
 		return err
@@ -993,10 +896,10 @@ func (d *Duel) ActivateTrap(zone int) error {
 	return nil
 }
 
-// resolveStack resolves everything on the Stack, last in first, until it's empty, someone has
-// lost, or chained damage waits to be aimed.
+// resolveStack resolves everything on the Stack, last in first, until it's empty or someone has
+// lost.
 func (d *Duel) resolveStack() {
-	for len(d.Stack) > 0 && !d.lost[0] && !d.lost[1] && d.Chain == nil {
+	for len(d.Stack) > 0 && !d.lost[0] && !d.lost[1] {
 		it := d.Stack[len(d.Stack)-1]
 		d.Stack = d.Stack[:len(d.Stack)-1]
 		switch {
@@ -1004,14 +907,13 @@ func (d *Duel) resolveStack() {
 			d.logf("%s's attack is negated.", Name(it.Player))
 		case it.Attack != nil:
 			d.strike(it.Player, *it.Attack)
-		case it.Chained > 0:
-			d.chainHit(it.Player, it.Spell.Target, it.Chained)
 		case it.Spell.Card.Kind == Trap:
 			d.resolveTrap(it.Player, it.Spell)
 		default:
 			d.resolveSpell(it.Player, it.Spell)
 		}
 	}
+	d.Stack = nil
 }
 
 // resolveTrap resolves p's trap s against the attack at Stack index s.Target.
@@ -1096,7 +998,7 @@ func (d *Duel) endTurn() {
 		}
 	}
 	d.Turn++
-	d.Phase, d.Actions, d.Stack, d.Chain = Plan, [2]int{MaxActions, MaxActions}, nil, nil
+	d.Phase, d.Actions, d.Stack = Plan, [2]int{MaxActions, MaxActions}, nil
 	d.logf("— Turn %d —", d.Turn)
 	for p := range 2 {
 		if n := d.count(p, Regen3); n > 0 {
