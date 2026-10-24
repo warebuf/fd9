@@ -117,3 +117,25 @@ func TestDrawSpell(t *testing.T) {
 		t.Fatal("drew a spell from a deck with none")
 	}
 }
+
+func TestSummonChargesHQ(t *testing.T) {
+	tb := newTable()
+	tb.Put(Spot{0, Hand, 0}, Make(Soldier))
+	if err := tb.Move(Spot{0, Hand, 0}, Spot{0, Units, 0}); err != nil {
+		t.Fatal(err)
+	}
+	tb.Put(Spot{0, Units, 1}, Make(Knight)) // straight from the card list
+	if got := tb.HQ(0).TypeCharges["Lightning"]; got != 2 {
+		t.Fatalf("HQ Lightning charges %d, want 2", got)
+	}
+	tb.Move(Spot{0, Units, 0}, Spot{0, Units, 4}) // shuffling units around isn't a summon
+	tb.Put(Spot{0, Spells, 0}, Make(Sharpen))     // not a unit
+	if got := tb.HQ(0).TypeCharges["Lightning"]; got != 2 || tb.HQ(1).TypeCharges["Lightning"] != 0 {
+		t.Fatalf("HQ charges %d / %d", got, tb.HQ(1).TypeCharges["Lightning"])
+	}
+	c := tb.Clone()
+	tb.HQ(0).TypeCharges["Lightning"] = 9
+	if c.HQ(0).TypeCharges["Lightning"] != 2 {
+		t.Fatal("clone shares type charges")
+	}
+}

@@ -11,6 +11,8 @@ A sandbox card table in Go ([Ebitengine](https://ebitengine.org)). There are **n
 
 Each side has a hand and three rows of 5 slots: **units**, **buildings**, and **spells** (spells and traps). Each player starts with a **Headquarters** (40 HP) in the middle building slot and an action counter (now / max, both 2), and a shuffled 19-card deck (6 Soldiers, 5 Knights, Shieldbearer, Sentinel, Bulwark, 2 Batteries, Library, Sharpen, Fortify).
 
+The one automatic thing: when a unit with a type (e.g. Lightning) lands in its owner's unit row from anywhere but another unit slot, that player's Headquarters gains a charge of that type. You can edit these on the Headquarters like any other number.
+
 ## Controls
 
 - **Add a card:** click an empty slot or a hand, then pick a card from the list on the right.

@@ -28,7 +28,7 @@ var (
 	Thunderclap = &Card{Name: "Thunderclap", Kind: Spell, Text: "Destroy all units your opponent controls."}
 	Cataclysm   = &Card{Name: "Cataclysm", Kind: Spell, Text: "Destroy all units on the field."}
 	Sharpen     = &Card{Name: "Sharpen", Kind: Spell, Text: "Give one of your units +5 ATK for good."}
-	Fortify     = &Card{Name: "Fortify", Kind: Spell, Text: "Give one of your units +5 HP for good."}
+	Fortify     = &Card{Name: "Fortify", Kind: Spell, Text: "Give one of your units or buildings +5 HP for good."}
 	Earthquake  = &Card{Name: "Earthquake", Kind: Spell, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
 	SpikePit    = &Card{Name: "Spike Pit", Kind: Trap, Cost: 1, Text: "When your opponent attacks: destroy the attacking unit."}

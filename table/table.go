@@ -38,7 +38,10 @@ type Card struct {
 	ATK     int
 	HP      int
 	Charges int
-	Text    string // what the card does; empty for vanilla cards
+	// TypeCharges counts charges by unit type, e.g. "Lightning". The Headquarters gains one of a
+	// unit's type whenever its owner summons that unit.
+	TypeCharges map[string]int
+	Text        string // what the card does; empty for vanilla cards
 }
 
 type Row int
@@ -154,8 +157,17 @@ func copyCard(c *Card) *Card {
 		return nil
 	}
 	n := *c
+	if c.TypeCharges != nil {
+		n.TypeCharges = map[string]int{}
+		for k, v := range c.TypeCharges {
+			n.TypeCharges[k] = v
+		}
+	}
 	return &n
 }
+
+// Copy returns a deep copy of c.
+func Copy(c *Card) *Card { return copyCard(c) }
 
 func (t *Table) valid(s Spot) bool {
 	if s.Player != 0 && s.Player != 1 {
@@ -182,8 +194,32 @@ func (t *Table) At(s Spot) *Card {
 	return side.Field[s.Row-1][s.Idx]
 }
 
-// Put places c at s: an empty field slot, or the end of a hand.
+// Put places c at s: an empty field slot, or the end of a hand. A unit put in a unit slot is
+// summoned.
 func (t *Table) Put(s Spot, c *Card) error {
+	if err := t.place(s, c); err != nil {
+		return err
+	}
+	t.summoned(s, c)
+	return nil
+}
+
+// summoned gives p's Headquarters a charge of c's type when c lands in a unit slot at s.
+func (t *Table) summoned(s Spot, c *Card) {
+	if s.Row != Units || c.Kind != Unit || c.Type == "" {
+		return
+	}
+	hq := t.HQ(s.Player)
+	if hq == nil {
+		return
+	}
+	if hq.TypeCharges == nil {
+		hq.TypeCharges = map[string]int{}
+	}
+	hq.TypeCharges[c.Type]++
+}
+
+func (t *Table) place(s Spot, c *Card) error {
 	if !t.valid(s) {
 		return errors.New("no such spot")
 	}
@@ -214,7 +250,8 @@ func (t *Table) Remove(s Spot) *Card {
 	return c
 }
 
-// Move moves the card at from to an empty field slot or a hand (either player's).
+// Move moves the card at from to an empty field slot or a hand (either player's). A unit moved
+// into a unit slot from anywhere but another unit slot is summoned.
 func (t *Table) Move(from, to Spot) error {
 	c := t.At(from)
 	if c == nil {
@@ -230,7 +267,13 @@ func (t *Table) Move(from, to Spot) error {
 	if to.Row == Hand {
 		to.Idx = len(t.P[to.Player].Hand)
 	}
-	return t.Put(to, c)
+	if err := t.place(to, c); err != nil {
+		return err
+	}
+	if from.Row != Units {
+		t.summoned(to, c)
+	}
+	return nil
 }
 
 // HQ returns p's Headquarters, wherever it is, or nil.
