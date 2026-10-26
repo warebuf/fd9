@@ -13,6 +13,8 @@ Each side has a hand and three rows of 5 slots: **units**, **buildings**, and **
 
 The one automatic thing: when a unit with a type (e.g. Lightning) lands in its owner's unit row from anywhere but another unit slot, that player's Headquarters gains a charge of that type. You can edit these on the Headquarters like any other number.
 
+**Attack phase:** "attacks first" beside a player's name marks who starts the attack phase. It starts on Player 1; switch it by hand.
+
 ## Controls
 
 - **Add a card:** click an empty slot or a hand, then pick a card from the list on the right.
@@ -21,4 +23,5 @@ The one automatic thing: when a unit with a type (e.g. Lightning) lands in its o
 - **Deck:** Draw, Draw spell (a random spell from the deck) and Shuffle beside each spell row. A selected card can go back on top of its owner's deck (T).
 - **Remove a card:** Remove, or Delete / Backspace.
 - **Actions:** − / + beside each building row change actions now and max; Refill sets now to max.
+- **First attacker:** Switch first attacker (B) moves "attacks first" to the other player.
 - Shift = steps of 5, Ctrl/Cmd+Z = undo, Esc = deselect, Reset table = start over (undoable).

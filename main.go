@@ -333,12 +333,15 @@ func (g *Game) makeButtons() {
 		})
 		full(3, "Deselect  [Esc]", func() { g.sel = nil })
 	}
+	btn("Switch first attacker  [B]", rect{panelX, screenH - 124, panelW, 30}, g.switchFirstAttacker)
 	btn("Undo  [Ctrl+Z]", rect{panelX, screenH - 80, panelW, 30}, g.undo)
 	btn("Reset table", rect{panelX, screenH - 44, panelW, 30}, func() {
 		g.edit(func() error { g.t = table.New(g.rng); return nil })
 		g.sel, g.adding = nil, nil
 	})
 }
+
+func (g *Game) switchFirstAttacker() { g.edit(func() error { g.t.SwitchFirstAttacker(); return nil }) }
 
 func (g *Game) click(card, empty *table.Spot) {
 	switch {
@@ -370,6 +373,8 @@ func (g *Game) Update() error {
 		s := *g.sel
 		g.edit(func() error { g.t.Remove(s); return nil })
 		g.sel = nil
+	case inpututil.IsKeyJustPressed(ebiten.KeyB):
+		g.switchFirstAttacker()
 	case inpututil.IsKeyJustPressed(ebiten.KeyT) && g.sel != nil:
 		s := *g.sel
 		g.edit(func() error { return g.t.ToDeck(s, s.Player) })
@@ -420,6 +425,9 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 	s := g.t.P[p]
 	y := rowY(p, table.Units)
 	drawText(screen, fmt.Sprintf("Player %d", p+1), faceMid, sideX, y+8, colText)
+	if g.t.FirstAttacker == p {
+		drawText(screen, "attacks first", faceMid, sideX+80, y+8, colSelect)
+	}
 	if hq := g.t.HQ(p); hq != nil {
 		drawText(screen, fmt.Sprintf("HQ %d", hq.HP), faceBig, sideX, y+32, colText)
 	}
@@ -509,7 +517,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 	}
 	if g.msg != "" {
-		drawText(screen, g.msg, faceMid, panelX, screenH-110, colError)
+		drawText(screen, g.msg, faceMid, panelX, screenH-150, colError)
 	}
 	mx, my := ebiten.CursorPosition()
 	for _, b := range g.buttons {

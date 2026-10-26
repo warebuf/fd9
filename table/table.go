@@ -72,6 +72,8 @@ type Side struct {
 
 type Table struct {
 	P [2]*Side
+	// FirstAttacker is the player who starts the attack phase; Player 1 (0) to begin with.
+	FirstAttacker int
 }
 
 // New sets up the table, with a shuffled StarterDeck for each player.
@@ -130,9 +132,12 @@ func (t *Table) ToDeck(s Spot, p int) error {
 	return nil
 }
 
+// SwitchFirstAttacker gives the first attack to the other player.
+func (t *Table) SwitchFirstAttacker() { t.FirstAttacker = 1 - t.FirstAttacker }
+
 // Clone returns a deep copy, for undo.
 func (t *Table) Clone() *Table {
-	c := &Table{}
+	c := &Table{FirstAttacker: t.FirstAttacker}
 	for i, s := range t.P {
 		n := *s
 		n.Hand, n.Deck = nil, nil

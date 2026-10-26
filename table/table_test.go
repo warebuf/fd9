@@ -139,3 +139,19 @@ func TestSummonChargesHQ(t *testing.T) {
 		t.Fatal("clone shares type charges")
 	}
 }
+
+func TestSwitchFirstAttacker(t *testing.T) {
+	tb := newTable()
+	if tb.FirstAttacker != 0 {
+		t.Fatalf("first attacker %d", tb.FirstAttacker)
+	}
+	tb.SwitchFirstAttacker()
+	c := tb.Clone()
+	if tb.FirstAttacker != 1 || c.FirstAttacker != 1 {
+		t.Fatalf("after one switch: %d, clone %d", tb.FirstAttacker, c.FirstAttacker)
+	}
+	tb.SwitchFirstAttacker()
+	if tb.FirstAttacker != 0 || c.FirstAttacker != 1 {
+		t.Fatalf("after two switches: %d, clone %d", tb.FirstAttacker, c.FirstAttacker)
+	}
+}
