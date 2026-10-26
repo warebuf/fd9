@@ -22,7 +22,7 @@ var (
 	Watchtower   = &Card{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 3 HP."}
 	Shrine       = &Card{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Text: "At the start of your turn, repair your Headquarters by 3."}
 	Library      = &Card{Name: "Library", Kind: Building, Cost: 1, HP: 10, Charges: 2, Text: "2 uses. Use it to draw the top spell of your deck. Once used up, it goes to the graveyard."}
-	Battery      = &Card{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Text: "Gains a charge every battle phase. Spend a charge to gain an extra action."}
+	Battery      = &Card{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Text: "At the start of each planning phase, gain 1 action."}
 
 	SecondWind  = &Card{Name: "Second Wind", Kind: Spell, Text: "Repair your Headquarters by 10."}
 	Fireball    = &Card{Name: "Fireball", Kind: Spell, Text: "Deal 8 damage to your opponent's Headquarters."}
