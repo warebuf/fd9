@@ -42,11 +42,11 @@ var starter = []struct {
 	c *Card
 	n int
 }{
-	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1},
+	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Sparkling, 1},
 	{Battery, 2}, {Library, 1}, {Sharpen, 1}, {Fortify, 1},
 }
 
-// StarterDeck returns a fresh, unshuffled 19-card deck.
+// StarterDeck returns a fresh, unshuffled 20-card deck.
 func StarterDeck() []*Card {
 	var deck []*Card
 	for _, e := range starter {

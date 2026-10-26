@@ -67,14 +67,14 @@ func TestClone(t *testing.T) {
 
 func TestDeck(t *testing.T) {
 	tb := newTable()
-	if n := len(tb.P[0].Deck); n != 19 {
+	if n := len(tb.P[0].Deck); n != 20 {
 		t.Fatalf("deck %d", n)
 	}
-	top := tb.P[0].Deck[18]
-	if err := tb.Draw(0); err != nil || len(tb.P[0].Hand) != 1 || tb.P[0].Hand[0] != top || len(tb.P[0].Deck) != 18 {
+	top := tb.P[0].Deck[19]
+	if err := tb.Draw(0); err != nil || len(tb.P[0].Hand) != 1 || tb.P[0].Hand[0] != top || len(tb.P[0].Deck) != 19 {
 		t.Fatalf("draw: %v", err)
 	}
-	if err := tb.ToDeck(Spot{0, Hand, 0}, 0); err != nil || len(tb.P[0].Deck) != 19 || tb.P[0].Deck[18] != top {
+	if err := tb.ToDeck(Spot{0, Hand, 0}, 0); err != nil || len(tb.P[0].Deck) != 20 || tb.P[0].Deck[19] != top {
 		t.Fatalf("to deck: %v", err)
 	}
 	tb.P[1].Deck = nil
@@ -83,7 +83,7 @@ func TestDeck(t *testing.T) {
 	}
 	c := tb.Clone()
 	tb.Draw(0)
-	if len(c.P[0].Deck) != 19 {
+	if len(c.P[0].Deck) != 20 {
 		t.Fatal("clone shares the deck")
 	}
 }
@@ -110,7 +110,7 @@ func TestDrawSpell(t *testing.T) {
 		}
 	}
 	h := tb.P[0].Hand
-	if len(h) != 2 || h[0].Kind != Spell || h[1].Kind != Spell || len(tb.P[0].Deck) != 17 {
+	if len(h) != 2 || h[0].Kind != Spell || h[1].Kind != Spell || len(tb.P[0].Deck) != 18 {
 		t.Fatalf("hand %v deck %d", h, len(tb.P[0].Deck))
 	}
 	if err := tb.DrawSpell(0, rng); err == nil {
