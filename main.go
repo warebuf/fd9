@@ -341,6 +341,13 @@ func (g *Game) makeButtons() {
 	})
 }
 
+const firstAttackerLabel = "attacks first"
+
+// firstAttackerRect is where "attacks first" sits on player p's side; clicking it switches the first attacker.
+func firstAttackerRect(p int) rect {
+	return rect{sideX + 80, rowY(p, table.Units) + 6, float32(text.Advance(firstAttackerLabel, faceMid)), 20}
+}
+
 func (g *Game) switchFirstAttacker() { g.edit(func() error { g.t.SwitchFirstAttacker(); return nil }) }
 
 func (g *Game) click(card, empty *table.Spot) {
@@ -387,6 +394,10 @@ func (g *Game) Update() error {
 				return nil
 			}
 		}
+		if firstAttackerRect(g.t.FirstAttacker).has(mx, my) {
+			g.switchFirstAttacker()
+			return nil
+		}
 		g.click(card, empty)
 	}
 	g.makeButtons()
@@ -426,7 +437,11 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 	y := rowY(p, table.Units)
 	drawText(screen, fmt.Sprintf("Player %d", p+1), faceMid, sideX, y+8, colText)
 	if g.t.FirstAttacker == p {
-		drawText(screen, "attacks first", faceMid, sideX+80, y+8, colSelect)
+		r := firstAttackerRect(p)
+		drawText(screen, firstAttackerLabel, faceMid, r.x, y+8, colSelect)
+		if r.has(ebiten.CursorPosition()) {
+			vector.StrokeLine(screen, r.x, r.y+r.h-1, r.x+r.w, r.y+r.h-1, 1, colSelect, false)
+		}
 	}
 	if hq := g.t.HQ(p); hq != nil {
 		drawText(screen, fmt.Sprintf("HQ %d", hq.HP), faceBig, sideX, y+32, colText)
