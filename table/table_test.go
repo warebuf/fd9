@@ -1,11 +1,12 @@
 package table
 
 import (
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
 
-func newTable() *Table { return New() }
+func newTable() *Table { return New(rand.New(rand.NewPCG(1, 2))) }
 
 func TestNew(t *testing.T) {
 	tb := newTable()
@@ -117,6 +118,38 @@ func TestPickLineDropsPlayedOut(t *testing.T) {
 	s.Active = -1
 	if err := tb.PickLine(0, 0); err != nil || len(s.Lines) != 4 || s.Lines[3][len(s.Lines[3])-1].Name != "Knight" {
 		t.Fatalf("loose hand: %v, lines %v", err, lens(s.Lines))
+	}
+}
+
+func TestNewShuffles(t *testing.T) {
+	a, b := newTable(), New(rand.New(rand.NewPCG(5, 6)))
+	if slices.EqualFunc(a.LineNames(0), b.LineNames(0), slices.Equal) && slices.EqualFunc(a.LineNames(0), a.LineNames(1), slices.Equal) {
+		t.Fatal("lines aren't shuffled")
+	}
+	n := 0
+	for _, l := range a.LineNames(0) {
+		n += len(l)
+	}
+	if n != 20 {
+		t.Fatalf("%d cards in lines", n)
+	}
+}
+
+func TestSaveLines(t *testing.T) {
+	tb := newTable()
+	tb.PickLine(0, 2)
+	names := tb.LineNames(0)
+	if len(names) != 4 || len(names[2]) != 5 || names[2][0] != tb.P[0].Hand[0].Name {
+		t.Fatalf("names %v", names)
+	}
+	if err := tb.SetLines(1, append(names, nil)); err != nil || !slices.EqualFunc(tb.LineNames(1), names, slices.Equal) {
+		t.Fatalf("set: %v, %v", err, tb.LineNames(1))
+	}
+	if s := tb.P[1]; s.Active != -1 || len(s.Hand) != 0 || s.Lines[0][0] == tb.P[0].Lines[0][0] {
+		t.Fatal("set lines keeps the hand or shares cards")
+	}
+	if err := tb.SetLines(1, [][]string{{"Nope"}}); err == nil || len(tb.P[1].Lines) != 4 {
+		t.Fatalf("unknown card: %v", err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/color"
 	"log"
+	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -110,6 +111,7 @@ type button struct {
 
 type Game struct {
 	t       *table.Table
+	rng     *rand.Rand
 	history []*table.Table // for undo
 	sel     *table.Spot    // the selected card
 	adding  *table.Spot    // an empty spot picked to add a card to
@@ -118,8 +120,12 @@ type Game struct {
 	editLines bool
 	linesP    int
 	lineSel   *lineCard
-	msg       string
-	buttons   []button
+	// saved lineups by name, and the save-name field: its text and whether it has the keyboard
+	saves    map[string][][]string
+	saveName string
+	typing   bool
+	msg      string
+	buttons  []button
 }
 
 // edit runs f, saving the table first so it can be undone.
@@ -392,6 +398,16 @@ func (g *Game) makeButtons() {
 		if g.lineSel != nil {
 			btn("New line", rect{panelX, end, panelW, 24}, func() { g.moveInLines(len(g.t.P[p].Lines)) })
 		}
+		field, y := g.savesLayout()
+		btn("", field, func() { g.typing = true })
+		btn("Save", rect{panelX + panelW - 80, field.y, 80, 26}, g.saveLines)
+		for _, name := range g.saveNames() {
+			if y+24 > savesBottom {
+				break
+			}
+			btn("Load", rect{panelX + panelW - 80, y, 80, 24}, func() { g.loadLines(name) })
+			y += 28
+		}
 	}
 	linesLabel := "Edit lines"
 	if g.editLines {
@@ -404,10 +420,13 @@ func (g *Game) makeButtons() {
 	btn("Switch first attacker  [B]", rect{panelX, screenH - 124, panelW, 30}, g.switchFirstAttacker)
 	btn("Undo  [Ctrl+Z]", rect{panelX, screenH - 80, panelW, 30}, g.undo)
 	btn("Reset table", rect{panelX, screenH - 44, panelW, 30}, func() {
-		g.edit(func() error { g.t = table.New(); return nil })
+		g.edit(func() error { g.t = table.New(g.rng); return nil })
 		g.sel, g.adding, g.lineSel = nil, nil, nil
 	})
 }
+
+// savesBottom is as far down as the line editor lists saved lineups, above the error message.
+const savesBottom = screenH - 200
 
 // boardLines is how many of a player's lines get a button beside their spell row; the line
 // editor shows them all.
@@ -511,7 +530,17 @@ func (g *Game) Update() error {
 	g.hover = card
 	g.makeButtons()
 	ctrl := ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
+	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if g.typing && !g.editLines {
+		g.typing = false
+	}
 	switch {
+	case g.typing && inpututil.IsKeyJustPressed(ebiten.KeyEscape):
+		g.typing = false
+	case g.typing && (inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)):
+		g.saveLines()
+	case g.typing && !click:
+		g.typeName(inpututil.IsKeyJustPressed(ebiten.KeyBackspace))
 	case ctrl && inpututil.IsKeyJustPressed(ebiten.KeyZ):
 		g.undo()
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
@@ -529,7 +558,8 @@ func (g *Game) Update() error {
 		g.sel = nil
 	case inpututil.IsKeyJustPressed(ebiten.KeyB):
 		g.switchFirstAttacker()
-	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+	case click:
+		g.typing = false
 		for _, b := range g.buttons {
 			if b.r.has(mx, my) {
 				b.act()
@@ -694,6 +724,20 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		if len(rows) == 0 {
 			drawText(screen, "No lines left.", faceMid, panelX, 118, colDim)
 		}
+		field, y := g.savesLayout()
+		drawText(screen, fmt.Sprintf("Saved lines · Load replaces Player %d's lines and hand", g.linesP+1), faceSmall, panelX, field.y-18, colDim)
+		names := g.saveNames()
+		if len(names) == 0 {
+			drawText(screen, "None saved yet.", faceMid, panelX, y+3, colDim)
+		}
+		for _, name := range names {
+			if y+24 > savesBottom {
+				drawText(screen, "…more saves than fit", faceSmall, panelX, y+5, colDim)
+				break
+			}
+			drawText(screen, name, faceMid, panelX, y+3, colText)
+			y += 28
+		}
 	case hoverLine:
 		p, i := hp, hi
 		drawText(screen, fmt.Sprintf("Player %d · Line %d", p+1, i+1), faceBig, panelX, 12, colText)
@@ -726,6 +770,18 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		tw := float32(text.Advance(b.label, faceMid))
 		drawText(screen, b.label, faceMid, b.r.x+max(6, (b.r.w-tw)/2), b.r.y+(b.r.h-16)/2, colText)
 	}
+	if g.editLines && g.sel == nil && g.adding == nil {
+		f, _ := g.savesLayout()
+		switch {
+		case g.typing:
+			vector.StrokeRect(screen, f.x-1, f.y-1, f.w+2, f.h+2, 2, colSelect, false)
+			drawText(screen, g.saveName+"|", faceMid, f.x+6, f.y+5, colText)
+		case g.saveName == "":
+			drawText(screen, "Click to name a save", faceMid, f.x+6, f.y+5, colDim)
+		default:
+			drawText(screen, g.saveName, faceMid, f.x+6, f.y+5, colText)
+		}
+	}
 }
 
 func (g *Game) Layout(int, int) (int, int) { return screenW, screenH }
@@ -741,7 +797,12 @@ func main() {
 	ebiten.SetWindowTitle("fd9")
 	ebiten.SetWindowSize(screenW, screenH)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	if err := ebiten.RunGame(&Game{t: table.New()}); err != nil {
+	rng := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
+	saves, err := readSaves()
+	if err != nil {
+		log.Printf("saved lines: %v", err)
+	}
+	if err := ebiten.RunGame(&Game{t: table.New(rng), rng: rng, saves: saves}); err != nil {
 		log.Fatal(err)
 	}
 }

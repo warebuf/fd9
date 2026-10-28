@@ -57,6 +57,16 @@ func StarterDeck() []*Card {
 	return deck
 }
 
+// ByName is the template called name, or nil.
+func ByName(name string) *Card {
+	for _, c := range Pool {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
 // Pool lists every template, in the order the card picker shows them.
 var Pool = []*Card{
 	Soldier, Knight, Shieldbearer, Sentinel, Bulwark, Sparkling, Stormwarden,

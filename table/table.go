@@ -9,6 +9,8 @@ package table
 
 import (
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"slices"
 )
 
@@ -80,17 +82,19 @@ type Table struct {
 	FirstAttacker int
 }
 
-// New sets up the table, with the StarterDeck split into StartLines lines for each player.
-func New() *Table {
+// New sets up the table, with a shuffled StarterDeck dealt into StartLines lines for each player.
+func New(rng *rand.Rand) *Table {
 	t := &Table{}
 	for i := range t.P {
-		t.P[i] = &Side{Lines: split(StarterDeck(), StartLines), Active: -1, Actions: StartMaxAP, MaxActions: StartMaxAP}
+		deck := StarterDeck()
+		rng.Shuffle(len(deck), func(a, b int) { deck[a], deck[b] = deck[b], deck[a] })
+		t.P[i] = &Side{Lines: split(deck, StartLines), Active: -1, Actions: StartMaxAP, MaxActions: StartMaxAP}
 		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
 	}
 	return t
 }
 
-// split deals cards round-robin into n lines, so each line gets a mix.
+// split deals cards round-robin into n lines.
 func split(cards []*Card, n int) [][]*Card {
 	lines := make([][]*Card, n)
 	for i, c := range cards {
@@ -182,6 +186,42 @@ func (t *Table) ToLine(s Spot, p, i int) error {
 		side.Lines = append(side.Lines, nil)
 	}
 	side.setLine(i, append(side.Line(i), c))
+	return nil
+}
+
+// LineNames lists p's lines by card name, the line in hand included, for saving.
+func (t *Table) LineNames(p int) [][]string {
+	s := t.P[p]
+	var names [][]string
+	for i := range s.Lines {
+		var l []string
+		for _, c := range s.Line(i) {
+			l = append(l, c.Name)
+		}
+		names = append(names, l)
+	}
+	return names
+}
+
+// SetLines replaces p's lines with fresh cards by name, and empties their hand. Empty lines are
+// skipped.
+func (t *Table) SetLines(p int, names [][]string) error {
+	var lines [][]*Card
+	for _, l := range names {
+		var line []*Card
+		for _, n := range l {
+			tmpl := ByName(n)
+			if tmpl == nil {
+				return fmt.Errorf("no card called %q", n)
+			}
+			line = append(line, Make(tmpl))
+		}
+		if len(line) > 0 {
+			lines = append(lines, line)
+		}
+	}
+	s := t.P[p]
+	s.Lines, s.Hand, s.Active = lines, nil, -1
 	return nil
 }
 
