@@ -3,7 +3,8 @@
 //
 // Each side has a hand and three rows of 5 slots: units, buildings, and spells (spells and traps).
 // Each player starts with a Headquarters in the middle building slot, an action counter, and
-// their deck split into lines. On a turn you draw one whole line; it is then gone.
+// their deck split into lines. The hand is one line: picking another line puts the hand back in
+// its line and brings the new one out.
 package table
 
 import (
@@ -64,7 +65,9 @@ type Spot struct {
 }
 
 type Side struct {
-	Lines      [][]*Card // the deck, split into lines; drawing a line empties it
+	Lines [][]*Card // the deck, split into lines
+	// Active is the line in hand, or -1. Its cards are Hand; Lines[Active] stays empty.
+	Active     int
 	Hand       []*Card
 	Field      [3][Zones]*Card // indexed by Row-1: spells, buildings, units
 	Actions    int
@@ -81,7 +84,7 @@ type Table struct {
 func New() *Table {
 	t := &Table{}
 	for i := range t.P {
-		t.P[i] = &Side{Lines: split(StarterDeck(), StartLines), Actions: StartMaxAP, MaxActions: StartMaxAP}
+		t.P[i] = &Side{Lines: split(StarterDeck(), StartLines), Active: -1, Actions: StartMaxAP, MaxActions: StartMaxAP}
 		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
 	}
 	return t
@@ -96,49 +99,89 @@ func split(cards []*Card, n int) [][]*Card {
 	return lines
 }
 
-// DrawLine moves every card in p's line i to their hand; the line is then gone.
-func (t *Table) DrawLine(p, i int) error {
+// Line is the cards in line i: the hand, if i is the line in hand.
+func (s *Side) Line(i int) []*Card {
+	if i == s.Active {
+		return s.Hand
+	}
+	return s.Lines[i]
+}
+
+func (s *Side) setLine(i int, cs []*Card) {
+	if i == s.Active {
+		s.Hand = cs
+	} else {
+		s.Lines[i] = cs
+	}
+}
+
+// dropLine removes line i, if it is empty and not in hand.
+func (s *Side) dropLine(i int) {
+	if i == s.Active || len(s.Lines[i]) > 0 {
+		return
+	}
+	s.Lines = slices.Delete(s.Lines, i, i+1)
+	if s.Active > i {
+		s.Active--
+	}
+}
+
+// PickLine makes p's line i their hand. The hand goes back to its own line, minus the cards
+// played from it; a line with nothing left is dropped. A hand that isn't from a line becomes a
+// new line.
+func (t *Table) PickLine(p, i int) error {
 	s := t.P[p]
 	if i < 0 || i >= len(s.Lines) {
 		return errors.New("no such line")
 	}
-	s.Hand = append(s.Hand, s.Lines[i]...)
-	s.Lines = slices.Delete(s.Lines, i, i+1)
+	if i == s.Active {
+		return nil
+	}
+	old := s.Active
+	switch {
+	case old >= 0:
+		s.Lines[old] = s.Hand
+	case len(s.Hand) > 0:
+		s.Lines = append(s.Lines, s.Hand)
+	}
+	s.Hand, s.Lines[i], s.Active = s.Lines[i], nil, i
+	if old >= 0 {
+		s.dropLine(old)
+	}
 	return nil
 }
 
 // MoveInLines moves card j of p's line from to the end of line to. A to of len(Lines) starts a
-// new line. A line left empty is removed.
+// new line. A line left empty is removed, unless it is in hand.
 func (t *Table) MoveInLines(p, from, j, to int) error {
 	s := t.P[p]
-	if from < 0 || from >= len(s.Lines) || j < 0 || j >= len(s.Lines[from]) || to < 0 || to > len(s.Lines) {
+	if from < 0 || from >= len(s.Lines) || j < 0 || j >= len(s.Line(from)) || to < 0 || to > len(s.Lines) {
 		return errors.New("no such card")
 	}
-	c := s.Lines[from][j]
-	s.Lines[from] = slices.Delete(s.Lines[from], j, j+1)
+	c := s.Line(from)[j]
+	s.setLine(from, slices.Delete(s.Line(from), j, j+1))
 	if to == len(s.Lines) {
 		s.Lines = append(s.Lines, nil)
 	}
-	s.Lines[to] = append(s.Lines[to], c)
-	if len(s.Lines[from]) == 0 {
-		s.Lines = slices.Delete(s.Lines, from, from+1)
-	}
+	s.setLine(to, append(s.Line(to), c))
+	s.dropLine(from)
 	return nil
 }
 
 // ToLine puts the card at s at the end of p's line i. An i of len(Lines) starts a new line.
 func (t *Table) ToLine(s Spot, p, i int) error {
-	if i < 0 || i > len(t.P[p].Lines) {
+	side := t.P[p]
+	if i < 0 || i > len(side.Lines) {
 		return errors.New("no such line")
 	}
 	c := t.Remove(s)
 	if c == nil {
 		return errors.New("no card there")
 	}
-	if i == len(t.P[p].Lines) {
-		t.P[p].Lines = append(t.P[p].Lines, nil)
+	if i == len(side.Lines) {
+		side.Lines = append(side.Lines, nil)
 	}
-	t.P[p].Lines[i] = append(t.P[p].Lines[i], c)
+	side.setLine(i, append(side.Line(i), c))
 	return nil
 }
 

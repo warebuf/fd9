@@ -118,7 +118,6 @@ type Game struct {
 	editLines bool
 	linesP    int
 	lineSel   *lineCard
-	hoverLine *[2]int // player and line of the board line button under the mouse
 	msg       string
 	buttons   []button
 }
@@ -277,8 +276,8 @@ func (g *Game) makeButtons() {
 		g.buttons = append(g.buttons, button{label: label, r: r, act: act, hi: true})
 	}
 	if ls := g.lineSel; ls != nil {
-		lines := g.t.P[g.linesP].Lines
-		if ls.line >= len(lines) || ls.idx >= len(lines[ls.line]) {
+		side := g.t.P[g.linesP]
+		if ls.line >= len(side.Lines) || ls.idx >= len(side.Line(ls.line)) {
 			g.lineSel = nil
 		}
 	}
@@ -301,9 +300,13 @@ func (g *Game) makeButtons() {
 			g.edit(func() error { s.Actions = s.MaxActions; return nil })
 		})
 
-		// lines, beside the spell row: click one to draw it
-		for i, l := range s.Lines[:min(len(s.Lines), boardLines)] {
-			btn(fmt.Sprintf("L%d (%d)", i+1, len(l)), lineRect(p, i), func() { g.drawLine(p, i) })
+		// lines, beside the spell row: click one to make it the hand
+		for i := range min(len(s.Lines), boardLines) {
+			b := btn
+			if i == s.Active {
+				b = hiBtn
+			}
+			b(fmt.Sprintf("L%d (%d)", i+1, len(s.Line(i))), lineRect(p, i), func() { g.pickLine(p, i) })
 		}
 	}
 
@@ -370,7 +373,7 @@ func (g *Game) makeButtons() {
 				if ls := g.lineSel; ls != nil && *ls == (lineCard{i, j}) {
 					b = hiBtn
 				}
-				b(g.t.P[p].Lines[i][j].Name, r, func() {
+				b(g.t.P[p].Line(i)[j].Name, r, func() {
 					if ls := g.lineSel; ls != nil && *ls == (lineCard{i, j}) {
 						g.lineSel = nil
 					} else {
@@ -380,8 +383,8 @@ func (g *Game) makeButtons() {
 			}
 			act := rect{panelX + panelW - 80, row.y, 80, 22}
 			switch ls := g.lineSel; {
-			case ls == nil:
-				btn("Draw", act, func() { g.drawLine(p, i) })
+			case ls == nil && i != g.t.P[p].Active:
+				btn("Pick", act, func() { g.pickLine(p, i) })
 			case ls.line != i:
 				btn("Move here", act, func() { g.moveInLines(i) })
 			}
@@ -431,11 +434,13 @@ type lineRow struct {
 }
 
 // layoutLines places the line editor's rows, one per line of the shown player, with each line's
-// cards flowing between its label and its Draw button. It returns the rows and the y below them.
+// cards flowing between its label and its Pick button. It returns the rows and the y below them.
 func (g *Game) layoutLines() ([]lineRow, float32) {
 	y := float32(118)
 	var rows []lineRow
-	for _, l := range g.t.P[g.linesP].Lines {
+	side := g.t.P[g.linesP]
+	for i := range side.Lines {
+		l := side.Line(i)
 		row := lineRow{y: y}
 		x, left, right := float32(panelX+34), float32(panelX+34), float32(panelX+panelW-86)
 		for _, c := range l {
@@ -452,8 +457,8 @@ func (g *Game) layoutLines() ([]lineRow, float32) {
 	return rows, y
 }
 
-func (g *Game) drawLine(p, i int) {
-	g.edit(func() error { return g.t.DrawLine(p, i) })
+func (g *Game) pickLine(p, i int) {
+	g.edit(func() error { return g.t.PickLine(p, i) })
 	g.lineSel = nil
 }
 
@@ -462,6 +467,18 @@ func (g *Game) moveInLines(to int) {
 	ls := *g.lineSel
 	g.edit(func() error { return g.t.MoveInLines(g.linesP, ls.line, ls.idx, to) })
 	g.lineSel = nil
+}
+
+// lineAt is the player and line of the board line button at x, y.
+func (g *Game) lineAt(x, y int) (p, i int, ok bool) {
+	for p := range 2 {
+		for i := range min(len(g.t.P[p].Lines), boardLines) {
+			if lineRect(p, i).has(x, y) {
+				return p, i, true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 const firstAttackerLabel = "attacks first"
@@ -492,14 +509,6 @@ func (g *Game) Update() error {
 	mx, my := ebiten.CursorPosition()
 	card, empty := g.hit(mx, my)
 	g.hover = card
-	g.hoverLine = nil
-	for p := range 2 {
-		for i := range min(len(g.t.P[p].Lines), boardLines) {
-			if lineRect(p, i).has(mx, my) {
-				g.hoverLine = &[2]int{p, i}
-			}
-		}
-	}
 	g.makeButtons()
 	ctrl := ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
 	switch {
@@ -590,6 +599,8 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 		drawText(screen, fmt.Sprintf("+%d more in Edit lines", more), faceSmall, sideX+50, y+9, colDim)
 	} else if len(s.Lines) == 0 {
 		drawText(screen, "none left", faceSmall, sideX+50, y+9, colDim)
+	} else if s.Active >= 0 {
+		drawText(screen, fmt.Sprintf("L%d is the hand", s.Active+1), faceSmall, sideX+50, y+9, colDim)
 	}
 }
 
@@ -633,6 +644,8 @@ func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 }
 
 func (g *Game) drawPanel(screen *ebiten.Image) {
+	mx, my := ebiten.CursorPosition()
+	hp, hi, hoverLine := g.lineAt(mx, my)
 	vector.FillRect(screen, panelX-10, 0, screenW-panelX+10, screenH, colPanel, false)
 	switch {
 	case g.adding != nil:
@@ -668,21 +681,28 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 	case g.editLines:
 		drawText(screen, "Lines", faceBig, panelX, 12, colText)
-		for i, line := range wrap("Click a card, then Move here on another line, or New line. Draw puts a line's cards in hand and the line is gone.", faceSmall, panelW) {
+		for i, line := range wrap("Click a card, then Move here on another line, or New line. Pick makes a line the hand; the hand goes back to its own line.", faceSmall, panelW) {
 			drawText(screen, line, faceSmall, panelX, 78+float32(i)*15, colDim)
 		}
 		rows, _ := g.layoutLines()
 		for i, row := range rows {
 			drawText(screen, fmt.Sprintf("L%d", i+1), faceMid, panelX, row.y+3, colText)
+			if i == g.t.P[g.linesP].Active && g.lineSel == nil {
+				drawText(screen, "in hand", faceSmall, panelX+panelW-72, row.y+5, colSelect)
+			}
 		}
 		if len(rows) == 0 {
 			drawText(screen, "No lines left.", faceMid, panelX, 118, colDim)
 		}
-	case g.hoverLine != nil:
-		p, i := g.hoverLine[0], g.hoverLine[1]
+	case hoverLine:
+		p, i := hp, hi
 		drawText(screen, fmt.Sprintf("Player %d · Line %d", p+1, i+1), faceBig, panelX, 12, colText)
-		drawText(screen, "Click to draw: every card goes to hand, and the line is gone.", faceSmall, panelX, 42, colDim)
-		for j, c := range g.t.P[p].Lines[i] {
+		hint := "Click to make it the hand; the hand goes back to its own line."
+		if i == g.t.P[p].Active {
+			hint = "This line is the hand."
+		}
+		drawText(screen, hint, faceSmall, panelX, 42, colDim)
+		for j, c := range g.t.P[p].Line(i) {
 			drawText(screen, c.Name, faceMid, panelX, 66+float32(j)*22, kindColors[c.Kind])
 			drawText(screen, fmt.Sprintf("%s · Cost %d", c.Kind, c.Cost), faceSmall, panelX+130, 68+float32(j)*22, colDim)
 		}
@@ -694,7 +714,6 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 	if g.msg != "" {
 		drawText(screen, g.msg, faceMid, panelX, screenH-194, colError)
 	}
-	mx, my := ebiten.CursorPosition()
 	for _, b := range g.buttons {
 		c := colButton
 		if b.r.has(mx, my) {

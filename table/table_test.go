@@ -76,25 +76,47 @@ func lens(ls [][]*Card) []int {
 func TestLines(t *testing.T) {
 	tb := newTable()
 	s := tb.P[0]
-	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 5}) {
-		t.Fatalf("starting lines %v", got)
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 5}) || s.Active != -1 {
+		t.Fatalf("starting lines %v, active %d", got, s.Active)
 	}
-	line := slices.Clone(s.Lines[1])
+	line1, line2 := slices.Clone(s.Lines[1]), slices.Clone(s.Lines[2])
 	c := tb.Clone()
-	if err := tb.DrawLine(0, 1); err != nil || !slices.Equal(s.Hand, line) || len(s.Lines) != 3 {
-		t.Fatalf("draw line: %v, hand %d, lines %d", err, len(s.Hand), len(s.Lines))
+	if err := tb.PickLine(0, 1); err != nil || !slices.Equal(s.Hand, line1) || s.Active != 1 || len(s.Lines) != 4 {
+		t.Fatalf("pick line: %v, hand %d, active %d", err, len(s.Hand), s.Active)
 	}
-	if len(c.P[0].Lines) != 4 || len(c.P[0].Hand) != 0 {
+	if c.P[0].Active != -1 || len(c.P[0].Hand) != 0 {
 		t.Fatal("clone shares lines")
 	}
-	if err := tb.DrawLine(0, 3); err == nil {
-		t.Fatal("drew a line that isn't there")
+	tb.Move(Spot{0, Hand, 0}, Spot{0, Units, 0}) // play one
+	if err := tb.PickLine(0, 2); err != nil || !slices.Equal(s.Hand, line2) || s.Active != 2 || !slices.Equal(s.Lines[1], line1[1:]) {
+		t.Fatalf("switch: %v, hand %d, active %d, line 2 %d", err, len(s.Hand), s.Active, len(s.Lines[1]))
 	}
-	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 3); err != nil || !slices.Equal(lens(s.Lines), []int{5, 5, 5, 1}) || s.Lines[3][0] != line[0] {
+	if err := tb.PickLine(0, 4); err == nil {
+		t.Fatal("picked a line that isn't there")
+	}
+	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{5, 4, 0, 5, 1}) || s.Lines[4][0] != line2[0] {
 		t.Fatalf("to a new line: %v, lines %v", err, lens(s.Lines))
 	}
-	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{6, 5, 5, 1}) || s.Lines[0][5] != line[1] {
-		t.Fatalf("to line 1: %v, lines %v", err, lens(s.Lines))
+	if err := tb.ToLine(Spot{0, Units, 0}, 0, 2); err != nil || len(s.Hand) != 5 || s.Hand[4] != line1[0] {
+		t.Fatalf("to the line in hand: %v, hand %d", err, len(s.Hand))
+	}
+}
+
+func TestPickLineDropsPlayedOut(t *testing.T) {
+	tb := newTable()
+	s := tb.P[0]
+	tb.PickLine(0, 0)
+	for range 5 {
+		tb.Remove(Spot{0, Hand, 0})
+	}
+	keep := s.Lines[3]
+	if err := tb.PickLine(0, 3); err != nil || !slices.Equal(lens(s.Lines), []int{5, 5, 0}) || s.Active != 2 || !slices.Equal(s.Hand, keep) {
+		t.Fatalf("played-out line: %v, lines %v, active %d", err, lens(s.Lines), s.Active)
+	}
+	tb.Put(Spot{0, Hand, 0}, Make(Knight)) // a hand that isn't from a line
+	s.Active = -1
+	if err := tb.PickLine(0, 0); err != nil || len(s.Lines) != 4 || s.Lines[3][len(s.Lines[3])-1].Name != "Knight" {
+		t.Fatalf("loose hand: %v, lines %v", err, lens(s.Lines))
 	}
 }
 
@@ -111,6 +133,13 @@ func TestMoveInLines(t *testing.T) {
 	last := s.Lines[4][0]
 	if err := tb.MoveInLines(0, 4, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{5, 6, 4, 5}) || s.Lines[0][4] != last {
 		t.Fatalf("emptying a line removes it: %v, lines %v", err, lens(s.Lines))
+	}
+	tb.PickLine(0, 3)
+	if err := tb.MoveInLines(0, 3, 0, 0); err != nil || len(s.Hand) != 4 || len(s.Lines[0]) != 6 {
+		t.Fatalf("from the hand: %v, hand %d", err, len(s.Hand))
+	}
+	if err := tb.MoveInLines(0, 0, 0, 3); err != nil || len(s.Hand) != 5 || s.Active != 3 {
+		t.Fatalf("to the hand: %v, hand %d", err, len(s.Hand))
 	}
 	if err := tb.MoveInLines(0, 0, 9, 1); err == nil {
 		t.Fatal("moved a card that isn't there")
