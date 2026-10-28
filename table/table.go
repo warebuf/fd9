@@ -4,7 +4,7 @@
 // Each side has a hand and three rows of 5 slots: units, buildings, and spells (spells and traps).
 // Each player starts with a Headquarters in the middle building slot, an action counter, and
 // their deck split into lines. The hand is one line: picking another line puts the hand back in
-// its line and brings the new one out.
+// its line and brings the new one out. Redealing shuffles the lines and hand into new lines.
 package table
 
 import (
@@ -19,7 +19,7 @@ const (
 	HQZone     = Zones / 2
 	StartHQ    = 40
 	StartMaxAP = 2 // starting max actions per player
-	StartLines = 4 // the starter deck is split into this many lines
+	LineSize   = 5 // decks are dealt into lines of this many cards
 )
 
 type Kind int
@@ -82,25 +82,32 @@ type Table struct {
 	FirstAttacker int
 }
 
-// New sets up the table, with a shuffled StarterDeck dealt into StartLines lines for each player.
+// New sets up the table, with a StarterDeck shuffled and dealt into lines for each player.
 func New(rng *rand.Rand) *Table {
 	t := &Table{}
 	for i := range t.P {
-		deck := StarterDeck()
-		rng.Shuffle(len(deck), func(a, b int) { deck[a], deck[b] = deck[b], deck[a] })
-		t.P[i] = &Side{Lines: split(deck, StartLines), Active: -1, Actions: StartMaxAP, MaxActions: StartMaxAP}
+		t.P[i] = &Side{Lines: deal(StarterDeck(), rng), Active: -1, Actions: StartMaxAP, MaxActions: StartMaxAP}
 		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
 	}
 	return t
 }
 
-// split deals cards round-robin into n lines.
-func split(cards []*Card, n int) [][]*Card {
-	lines := make([][]*Card, n)
-	for i, c := range cards {
-		lines[i%n] = append(lines[i%n], c)
+// deal shuffles cards into lines of LineSize; the last line takes what's left over.
+func deal(cards []*Card, rng *rand.Rand) [][]*Card {
+	rng.Shuffle(len(cards), func(a, b int) { cards[a], cards[b] = cards[b], cards[a] })
+	var lines [][]*Card
+	for c := range slices.Chunk(cards, LineSize) {
+		lines = append(lines, c)
 	}
 	return lines
+}
+
+// Redeal gathers p's lines and hand, shuffles them, and deals them into new lines of LineSize.
+// No line is in hand afterwards.
+func (t *Table) Redeal(p int, rng *rand.Rand) {
+	s := t.P[p]
+	cards := slices.Concat(append(s.Lines, s.Hand)...)
+	s.Lines, s.Hand, s.Active = deal(cards, rng), nil, -1
 }
 
 // Line is the cards in line i: the hand, if i is the line in hand.

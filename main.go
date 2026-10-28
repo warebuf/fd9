@@ -314,6 +314,10 @@ func (g *Game) makeButtons() {
 			}
 			b(fmt.Sprintf("L%d (%d)", i+1, len(s.Line(i))), lineRect(p, i), func() { g.pickLine(p, i) })
 		}
+		btn("Redeal", rect{sideX + 200, rowY(p, table.Spells) + 2, 80, 22}, func() {
+			g.edit(func() error { g.t.Redeal(p, g.rng); return nil })
+			g.sel, g.lineSel = nil, nil
+		})
 	}
 
 	// panel

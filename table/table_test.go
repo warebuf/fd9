@@ -216,3 +216,15 @@ func TestSwitchFirstAttacker(t *testing.T) {
 		t.Fatalf("after two switches: %d, clone %d", tb.FirstAttacker, c.FirstAttacker)
 	}
 }
+
+func TestRedeal(t *testing.T) {
+	tb := newTable()
+	s := tb.P[0]
+	tb.PickLine(0, 1)
+	tb.Remove(Spot{0, Hand, 0})
+	tb.MoveInLines(0, 0, 0, 4)
+	tb.Redeal(0, rand.New(rand.NewPCG(3, 4)))
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 4}) || s.Active != -1 || len(s.Hand) != 0 {
+		t.Fatalf("redeal: lines %v, active %d, hand %d", got, s.Active, len(s.Hand))
+	}
+}
