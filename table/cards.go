@@ -21,7 +21,6 @@ var (
 	Barracks     = &Card{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 2 ATK."}
 	Watchtower   = &Card{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 3 HP."}
 	Shrine       = &Card{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Text: "At the start of your turn, repair your Headquarters by 3."}
-	Library      = &Card{Name: "Library", Kind: Building, Cost: 1, HP: 10, Charges: 2, Text: "2 uses. Use it to draw the top spell of your deck. Once used up, it goes to the graveyard."}
 	Battery      = &Card{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Text: "At the start of each planning phase, gain 1 action."}
 
 	SecondWind  = &Card{Name: "Second Wind", Kind: Spell, Text: "Repair your Headquarters by 10."}
@@ -43,7 +42,7 @@ var starter = []struct {
 	n int
 }{
 	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Sparkling, 1},
-	{Battery, 2}, {Library, 1}, {Sharpen, 1}, {Fortify, 1},
+	{Battery, 2}, {Sharpen, 1}, {Fortify, 1},
 }
 
 // StarterDeck returns a fresh, unshuffled 20-card deck.
@@ -70,7 +69,7 @@ func ByName(name string) *Card {
 // Pool lists every template, in the order the card picker shows them.
 var Pool = []*Card{
 	Soldier, Knight, Shieldbearer, Sentinel, Bulwark, Sparkling, Stormwarden,
-	Headquarters, Barracks, Watchtower, Shrine, Library, Battery,
+	Headquarters, Barracks, Watchtower, Shrine, Battery,
 	SecondWind, Fireball, Insight, Thunderclap, Cataclysm, Sharpen, Fortify, Earthquake,
 	SpikePit, SmokeScreen,
 }
