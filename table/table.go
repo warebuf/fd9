@@ -2,13 +2,13 @@
 // by hand. You play both sides.
 //
 // Each side has a hand and three rows of 5 slots: units, buildings, and spells (spells and traps).
-// Each player starts with a Headquarters in the middle building slot, an action counter, and a
-// shuffled deck.
+// Each player starts with a Headquarters in the middle building slot, an action counter, and
+// their deck split into lines. On a turn you draw one whole line; it is then gone.
 package table
 
 import (
 	"errors"
-	"math/rand/v2"
+	"slices"
 )
 
 const (
@@ -16,6 +16,7 @@ const (
 	HQZone     = Zones / 2
 	StartHQ    = 40
 	StartMaxAP = 2 // starting max actions per player
+	StartLines = 4 // the starter deck is split into this many lines
 )
 
 type Kind int
@@ -63,7 +64,7 @@ type Spot struct {
 }
 
 type Side struct {
-	Deck       []*Card // top card is the last element
+	Lines      [][]*Card // the deck, split into lines; drawing a line empties it
 	Hand       []*Card
 	Field      [3][Zones]*Card // indexed by Row-1: spells, buildings, units
 	Actions    int
@@ -76,59 +77,68 @@ type Table struct {
 	FirstAttacker int
 }
 
-// New sets up the table, with a shuffled StarterDeck for each player.
-func New(rng *rand.Rand) *Table {
+// New sets up the table, with the StarterDeck split into StartLines lines for each player.
+func New() *Table {
 	t := &Table{}
 	for i := range t.P {
-		t.P[i] = &Side{Deck: StarterDeck(), Actions: StartMaxAP, MaxActions: StartMaxAP}
+		t.P[i] = &Side{Lines: split(StarterDeck(), StartLines), Actions: StartMaxAP, MaxActions: StartMaxAP}
 		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
-		t.Shuffle(i, rng)
 	}
 	return t
 }
 
-// Shuffle shuffles p's deck.
-func (t *Table) Shuffle(p int, rng *rand.Rand) {
-	d := t.P[p].Deck
-	rng.Shuffle(len(d), func(a, b int) { d[a], d[b] = d[b], d[a] })
+// split deals cards round-robin into n lines, so each line gets a mix.
+func split(cards []*Card, n int) [][]*Card {
+	lines := make([][]*Card, n)
+	for i, c := range cards {
+		lines[i%n] = append(lines[i%n], c)
+	}
+	return lines
 }
 
-// Draw moves the top card of p's deck to their hand.
-func (t *Table) Draw(p int) error {
+// DrawLine moves every card in p's line i to their hand; the line is then gone.
+func (t *Table) DrawLine(p, i int) error {
 	s := t.P[p]
-	if len(s.Deck) == 0 {
-		return errors.New("the deck is empty")
+	if i < 0 || i >= len(s.Lines) {
+		return errors.New("no such line")
 	}
-	s.Hand = append(s.Hand, s.Deck[len(s.Deck)-1])
-	s.Deck = s.Deck[:len(s.Deck)-1]
+	s.Hand = append(s.Hand, s.Lines[i]...)
+	s.Lines = slices.Delete(s.Lines, i, i+1)
 	return nil
 }
 
-// DrawSpell moves a random spell from p's deck to their hand.
-func (t *Table) DrawSpell(p int, rng *rand.Rand) error {
+// MoveInLines moves card j of p's line from to the end of line to. A to of len(Lines) starts a
+// new line. A line left empty is removed.
+func (t *Table) MoveInLines(p, from, j, to int) error {
 	s := t.P[p]
-	var spells []int
-	for i, c := range s.Deck {
-		if c.Kind == Spell {
-			spells = append(spells, i)
-		}
+	if from < 0 || from >= len(s.Lines) || j < 0 || j >= len(s.Lines[from]) || to < 0 || to > len(s.Lines) {
+		return errors.New("no such card")
 	}
-	if len(spells) == 0 {
-		return errors.New("no spells in the deck")
+	c := s.Lines[from][j]
+	s.Lines[from] = slices.Delete(s.Lines[from], j, j+1)
+	if to == len(s.Lines) {
+		s.Lines = append(s.Lines, nil)
 	}
-	i := spells[rng.IntN(len(spells))]
-	s.Hand = append(s.Hand, s.Deck[i])
-	s.Deck = append(s.Deck[:i], s.Deck[i+1:]...)
+	s.Lines[to] = append(s.Lines[to], c)
+	if len(s.Lines[from]) == 0 {
+		s.Lines = slices.Delete(s.Lines, from, from+1)
+	}
 	return nil
 }
 
-// ToDeck puts the card at s on top of p's deck.
-func (t *Table) ToDeck(s Spot, p int) error {
+// ToLine puts the card at s at the end of p's line i. An i of len(Lines) starts a new line.
+func (t *Table) ToLine(s Spot, p, i int) error {
+	if i < 0 || i > len(t.P[p].Lines) {
+		return errors.New("no such line")
+	}
 	c := t.Remove(s)
 	if c == nil {
 		return errors.New("no card there")
 	}
-	t.P[p].Deck = append(t.P[p].Deck, c)
+	if i == len(t.P[p].Lines) {
+		t.P[p].Lines = append(t.P[p].Lines, nil)
+	}
+	t.P[p].Lines[i] = append(t.P[p].Lines[i], c)
 	return nil
 }
 
@@ -140,12 +150,16 @@ func (t *Table) Clone() *Table {
 	c := &Table{FirstAttacker: t.FirstAttacker}
 	for i, s := range t.P {
 		n := *s
-		n.Hand, n.Deck = nil, nil
+		n.Hand, n.Lines = nil, nil
 		for _, h := range s.Hand {
 			n.Hand = append(n.Hand, copyCard(h))
 		}
-		for _, h := range s.Deck {
-			n.Deck = append(n.Deck, copyCard(h))
+		for _, l := range s.Lines {
+			var nl []*Card
+			for _, h := range l {
+				nl = append(nl, copyCard(h))
+			}
+			n.Lines = append(n.Lines, nl)
 		}
 		for r := range n.Field {
 			for z := range n.Field[r] {

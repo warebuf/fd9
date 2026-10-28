@@ -1,11 +1,11 @@
 package table
 
 import (
-	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
-func newTable() *Table { return New(rand.New(rand.NewPCG(1, 2))) }
+func newTable() *Table { return New() }
 
 func TestNew(t *testing.T) {
 	tb := newTable()
@@ -65,56 +65,55 @@ func TestClone(t *testing.T) {
 	}
 }
 
-func TestDeck(t *testing.T) {
+func lens(ls [][]*Card) []int {
+	var n []int
+	for _, l := range ls {
+		n = append(n, len(l))
+	}
+	return n
+}
+
+func TestLines(t *testing.T) {
 	tb := newTable()
-	if n := len(tb.P[0].Deck); n != 20 {
-		t.Fatalf("deck %d", n)
+	s := tb.P[0]
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 5}) {
+		t.Fatalf("starting lines %v", got)
 	}
-	top := tb.P[0].Deck[19]
-	if err := tb.Draw(0); err != nil || len(tb.P[0].Hand) != 1 || tb.P[0].Hand[0] != top || len(tb.P[0].Deck) != 19 {
-		t.Fatalf("draw: %v", err)
-	}
-	if err := tb.ToDeck(Spot{0, Hand, 0}, 0); err != nil || len(tb.P[0].Deck) != 20 || tb.P[0].Deck[19] != top {
-		t.Fatalf("to deck: %v", err)
-	}
-	tb.P[1].Deck = nil
-	if err := tb.Draw(1); err == nil {
-		t.Fatal("drew from an empty deck")
-	}
+	line := slices.Clone(s.Lines[1])
 	c := tb.Clone()
-	tb.Draw(0)
-	if len(c.P[0].Deck) != 20 {
-		t.Fatal("clone shares the deck")
+	if err := tb.DrawLine(0, 1); err != nil || !slices.Equal(s.Hand, line) || len(s.Lines) != 3 {
+		t.Fatalf("draw line: %v, hand %d, lines %d", err, len(s.Hand), len(s.Lines))
+	}
+	if len(c.P[0].Lines) != 4 || len(c.P[0].Hand) != 0 {
+		t.Fatal("clone shares lines")
+	}
+	if err := tb.DrawLine(0, 3); err == nil {
+		t.Fatal("drew a line that isn't there")
+	}
+	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 3); err != nil || !slices.Equal(lens(s.Lines), []int{5, 5, 5, 1}) || s.Lines[3][0] != line[0] {
+		t.Fatalf("to a new line: %v, lines %v", err, lens(s.Lines))
+	}
+	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{6, 5, 5, 1}) || s.Lines[0][5] != line[1] {
+		t.Fatalf("to line 1: %v, lines %v", err, lens(s.Lines))
 	}
 }
 
-func TestShuffle(t *testing.T) {
+func TestMoveInLines(t *testing.T) {
 	tb := newTable()
-	before := append([]*Card(nil), tb.P[0].Deck...)
-	tb.Shuffle(0, rand.New(rand.NewPCG(3, 4)))
-	same := true
-	for i := range before {
-		same = same && before[i] == tb.P[0].Deck[i]
+	s := tb.P[0]
+	moved := s.Lines[0][2]
+	if err := tb.MoveInLines(0, 0, 2, 1); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 5, 5}) || s.Lines[1][5] != moved {
+		t.Fatalf("move: %v, lines %v", err, lens(s.Lines))
 	}
-	if same || len(tb.P[0].Deck) != len(before) {
-		t.Fatal("shuffle didn't change the order")
+	if err := tb.MoveInLines(0, 2, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 4, 5, 1}) {
+		t.Fatalf("new line: %v, lines %v", err, lens(s.Lines))
 	}
-}
-
-func TestDrawSpell(t *testing.T) {
-	tb := newTable()
-	rng := rand.New(rand.NewPCG(5, 6))
-	for range 2 { // Sharpen and Fortify
-		if err := tb.DrawSpell(0, rng); err != nil {
-			t.Fatal(err)
-		}
+	last := s.Lines[4][0]
+	if err := tb.MoveInLines(0, 4, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{5, 6, 4, 5}) || s.Lines[0][4] != last {
+		t.Fatalf("emptying a line removes it: %v, lines %v", err, lens(s.Lines))
 	}
-	h := tb.P[0].Hand
-	if len(h) != 2 || h[0].Kind != Spell || h[1].Kind != Spell || len(tb.P[0].Deck) != 18 {
-		t.Fatalf("hand %v deck %d", h, len(tb.P[0].Deck))
-	}
-	if err := tb.DrawSpell(0, rng); err == nil {
-		t.Fatal("drew a spell from a deck with none")
+	if err := tb.MoveInLines(0, 0, 9, 1); err == nil {
+		t.Fatal("moved a card that isn't there")
 	}
 }
 

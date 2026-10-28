@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image/color"
 	"log"
-	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -106,17 +105,22 @@ type button struct {
 	label string
 	r     rect
 	act   func()
+	hi    bool // outlined, e.g. the picked card in the line editor
 }
 
 type Game struct {
 	t       *table.Table
-	rng     *rand.Rand
 	history []*table.Table // for undo
 	sel     *table.Spot    // the selected card
 	adding  *table.Spot    // an empty spot picked to add a card to
 	hover   *table.Spot
-	msg     string
-	buttons []button
+	// the line editor, in the panel: open or not, whose lines it shows, and the picked card
+	editLines bool
+	linesP    int
+	lineSel   *lineCard
+	hoverLine *[2]int // player and line of the board line button under the mouse
+	msg       string
+	buttons   []button
 }
 
 // edit runs f, saving the table first so it can be undone.
@@ -136,7 +140,7 @@ func (g *Game) edit(f func() error) {
 func (g *Game) undo() {
 	if n := len(g.history); n > 0 {
 		g.t, g.history = g.history[n-1], g.history[:n-1]
-		g.sel, g.adding, g.msg = nil, nil, ""
+		g.sel, g.adding, g.lineSel, g.msg = nil, nil, nil, ""
 	}
 }
 
@@ -266,7 +270,18 @@ func (g *Game) makeButtons() {
 	if g.hover != nil && g.t.At(*g.hover) == nil {
 		g.hover = nil
 	}
-	btn := func(label string, r rect, act func()) { g.buttons = append(g.buttons, button{label, r, act}) }
+	btn := func(label string, r rect, act func()) {
+		g.buttons = append(g.buttons, button{label: label, r: r, act: act})
+	}
+	hiBtn := func(label string, r rect, act func()) {
+		g.buttons = append(g.buttons, button{label: label, r: r, act: act, hi: true})
+	}
+	if ls := g.lineSel; ls != nil {
+		lines := g.t.P[g.linesP].Lines
+		if ls.line >= len(lines) || ls.idx >= len(lines[ls.line]) {
+			g.lineSel = nil
+		}
+	}
 
 	// action counters, beside each side's building row
 	for p := range 2 {
@@ -286,13 +301,10 @@ func (g *Game) makeButtons() {
 			g.edit(func() error { s.Actions = s.MaxActions; return nil })
 		})
 
-		// deck, beside the spell row
-		y = rowY(p, table.Spells)
-		btn("Draw", rect{sideX, y + 30, 70, 30}, func() { g.edit(func() error { return g.t.Draw(p) }) })
-		btn("Draw spell", rect{sideX + 162, y + 30, 90, 30}, func() { g.edit(func() error { return g.t.DrawSpell(p, g.rng) }) })
-		btn("Shuffle", rect{sideX + 76, y + 30, 80, 30}, func() {
-			g.edit(func() error { g.t.Shuffle(p, g.rng); return nil })
-		})
+		// lines, beside the spell row: click one to draw it
+		for i, l := range s.Lines[:min(len(s.Lines), boardLines)] {
+			btn(fmt.Sprintf("L%d (%d)", i+1, len(l)), lineRect(p, i), func() { g.drawLine(p, i) })
+		}
 	}
 
 	// panel
@@ -327,18 +339,129 @@ func (g *Game) makeButtons() {
 		full(1, "Copy to hand", func() {
 			g.edit(func() error { return g.t.Put(table.Spot{Player: s.Player, Row: table.Hand}, table.Copy(c)) })
 		})
-		full(2, fmt.Sprintf("To top of Player %d's deck  [T]", s.Player+1), func() {
-			g.edit(func() error { return g.t.ToDeck(s, s.Player) })
-			g.sel = nil
-		})
-		full(3, "Deselect  [Esc]", func() { g.sel = nil })
+		n := len(g.t.P[s.Player].Lines)
+		for i := range n + 1 {
+			label := fmt.Sprintf("Line %d", i+1)
+			if i == n {
+				label = "New"
+			}
+			btn(label, toLineRect(len(sts), i), func() {
+				g.edit(func() error { return g.t.ToLine(s, s.Player, i) })
+				g.sel = nil
+			})
+		}
+		btn("Deselect  [Esc]", rect{panelX, toLineRect(len(sts), n).y + 40, panelW, 34}, func() { g.sel = nil })
+	case g.editLines:
+		half := float32(panelW-6) / 2
+		for p := range 2 {
+			b := btn
+			if p == g.linesP {
+				b = hiBtn
+			}
+			b(fmt.Sprintf("Player %d", p+1), rect{panelX + float32(p)*(half+6), 44, half, 26}, func() {
+				g.linesP, g.lineSel = p, nil
+			})
+		}
+		p := g.linesP
+		rows, end := g.layoutLines()
+		for i, row := range rows {
+			for j, r := range row.chips {
+				b := btn
+				if ls := g.lineSel; ls != nil && *ls == (lineCard{i, j}) {
+					b = hiBtn
+				}
+				b(g.t.P[p].Lines[i][j].Name, r, func() {
+					if ls := g.lineSel; ls != nil && *ls == (lineCard{i, j}) {
+						g.lineSel = nil
+					} else {
+						g.lineSel = &lineCard{i, j}
+					}
+				})
+			}
+			act := rect{panelX + panelW - 80, row.y, 80, 22}
+			switch ls := g.lineSel; {
+			case ls == nil:
+				btn("Draw", act, func() { g.drawLine(p, i) })
+			case ls.line != i:
+				btn("Move here", act, func() { g.moveInLines(i) })
+			}
+		}
+		if g.lineSel != nil {
+			btn("New line", rect{panelX, end, panelW, 24}, func() { g.moveInLines(len(g.t.P[p].Lines)) })
+		}
 	}
+	linesLabel := "Edit lines"
+	if g.editLines {
+		linesLabel = "Close lines"
+	}
+	btn(linesLabel, rect{panelX, screenH - 168, panelW, 30}, func() {
+		g.editLines, g.lineSel = !g.editLines, nil
+		g.sel, g.adding = nil, nil
+	})
 	btn("Switch first attacker  [B]", rect{panelX, screenH - 124, panelW, 30}, g.switchFirstAttacker)
 	btn("Undo  [Ctrl+Z]", rect{panelX, screenH - 80, panelW, 30}, g.undo)
 	btn("Reset table", rect{panelX, screenH - 44, panelW, 30}, func() {
-		g.edit(func() error { g.t = table.New(g.rng); return nil })
-		g.sel, g.adding = nil, nil
+		g.edit(func() error { g.t = table.New(); return nil })
+		g.sel, g.adding, g.lineSel = nil, nil, nil
 	})
+}
+
+// boardLines is how many of a player's lines get a button beside their spell row; the line
+// editor shows them all.
+const boardLines = 10
+
+// lineRect is the button for player p's line i beside their spell row: two rows of five.
+func lineRect(p, i int) rect {
+	return rect{sideX + float32(i%5)*56, rowY(p, table.Spells) + 28 + float32(i/5)*30, 52, 26}
+}
+
+// toLineRect is the "to line i" button for a selected card with n stats; i of len(Lines) is "New".
+func toLineRect(n, i int) rect {
+	return rect{panelX + float32(i%6)*65, toLineY(n) + 22 + float32(i/6)*30, 61, 26}
+}
+
+func toLineY(n int) float32 { return 150 + float32(n)*32 + 24 + 80 }
+
+// lineCard is a card in the line editor: card idx of line.
+type lineCard struct{ line, idx int }
+
+type lineRow struct {
+	y     float32 // top of the row
+	chips []rect  // one per card
+}
+
+// layoutLines places the line editor's rows, one per line of the shown player, with each line's
+// cards flowing between its label and its Draw button. It returns the rows and the y below them.
+func (g *Game) layoutLines() ([]lineRow, float32) {
+	y := float32(118)
+	var rows []lineRow
+	for _, l := range g.t.P[g.linesP].Lines {
+		row := lineRow{y: y}
+		x, left, right := float32(panelX+34), float32(panelX+34), float32(panelX+panelW-86)
+		for _, c := range l {
+			w := float32(text.Advance(c.Name, faceMid)) + 12
+			if x+w > right && x > left {
+				x, y = left, y+26
+			}
+			row.chips = append(row.chips, rect{x, y, w, 22})
+			x += w + 4
+		}
+		rows = append(rows, row)
+		y += 34
+	}
+	return rows, y
+}
+
+func (g *Game) drawLine(p, i int) {
+	g.edit(func() error { return g.t.DrawLine(p, i) })
+	g.lineSel = nil
+}
+
+// moveInLines moves the picked card in the line editor to line to.
+func (g *Game) moveInLines(to int) {
+	ls := *g.lineSel
+	g.edit(func() error { return g.t.MoveInLines(g.linesP, ls.line, ls.idx, to) })
+	g.lineSel = nil
 }
 
 const firstAttackerLabel = "attacks first"
@@ -369,23 +492,34 @@ func (g *Game) Update() error {
 	mx, my := ebiten.CursorPosition()
 	card, empty := g.hit(mx, my)
 	g.hover = card
+	g.hoverLine = nil
+	for p := range 2 {
+		for i := range min(len(g.t.P[p].Lines), boardLines) {
+			if lineRect(p, i).has(mx, my) {
+				g.hoverLine = &[2]int{p, i}
+			}
+		}
+	}
 	g.makeButtons()
 	ctrl := ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
 	switch {
 	case ctrl && inpututil.IsKeyJustPressed(ebiten.KeyZ):
 		g.undo()
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
-		g.sel, g.adding = nil, nil
+		switch {
+		case g.sel != nil || g.adding != nil:
+			g.sel, g.adding = nil, nil
+		case g.lineSel != nil:
+			g.lineSel = nil
+		default:
+			g.editLines = false
+		}
 	case (inpututil.IsKeyJustPressed(ebiten.KeyDelete) || inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) && g.sel != nil:
 		s := *g.sel
 		g.edit(func() error { g.t.Remove(s); return nil })
 		g.sel = nil
 	case inpututil.IsKeyJustPressed(ebiten.KeyB):
 		g.switchFirstAttacker()
-	case inpututil.IsKeyJustPressed(ebiten.KeyT) && g.sel != nil:
-		s := *g.sel
-		g.edit(func() error { return g.t.ToDeck(s, s.Player) })
-		g.sel = nil
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		for _, b := range g.buttons {
 			if b.r.has(mx, my) {
@@ -451,7 +585,12 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 	drawText(screen, fmt.Sprintf("now %d", s.Actions), faceMid, sideX, y+26, colText)
 	drawText(screen, fmt.Sprintf("max %d", s.MaxActions), faceMid, sideX, y+52, colText)
 	y = rowY(p, table.Spells)
-	drawText(screen, fmt.Sprintf("Deck %d", len(s.Deck)), faceMid, sideX, y+6, colText)
+	drawText(screen, "Lines", faceMid, sideX, y+6, colText)
+	if more := len(s.Lines) - boardLines; more > 0 {
+		drawText(screen, fmt.Sprintf("+%d more in Edit lines", more), faceSmall, sideX+50, y+9, colDim)
+	} else if len(s.Lines) == 0 {
+		drawText(screen, "none left", faceSmall, sideX+50, y+9, colDim)
+	}
 }
 
 func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
@@ -499,7 +638,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 	case g.adding != nil:
 		a := g.adding
 		drawText(screen, fmt.Sprintf("Add to Player %d's %s", a.Player+1, a.Row), faceMid, panelX, 12, colText)
-	case g.sel != nil || g.hover != nil:
+	case g.sel != nil || (g.hover != nil && !g.editLines):
 		s := g.sel
 		if s == nil {
 			s = g.hover
@@ -525,6 +664,27 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 				drawText(screen, fmt.Sprintf("%s  %d", st.name, st.get()), faceMid, panelX, 154+float32(i)*32, colText)
 			}
 			drawText(screen, "Shift = ±5. Click an empty slot or hand to move it.", faceSmall, panelX, 150+float32(len(sts))*32+4, colDim)
+			drawText(screen, fmt.Sprintf("Put it in Player %d's line:", g.sel.Player+1), faceMid, panelX, toLineY(len(sts)), colText)
+		}
+	case g.editLines:
+		drawText(screen, "Lines", faceBig, panelX, 12, colText)
+		for i, line := range wrap("Click a card, then Move here on another line, or New line. Draw puts a line's cards in hand and the line is gone.", faceSmall, panelW) {
+			drawText(screen, line, faceSmall, panelX, 78+float32(i)*15, colDim)
+		}
+		rows, _ := g.layoutLines()
+		for i, row := range rows {
+			drawText(screen, fmt.Sprintf("L%d", i+1), faceMid, panelX, row.y+3, colText)
+		}
+		if len(rows) == 0 {
+			drawText(screen, "No lines left.", faceMid, panelX, 118, colDim)
+		}
+	case g.hoverLine != nil:
+		p, i := g.hoverLine[0], g.hoverLine[1]
+		drawText(screen, fmt.Sprintf("Player %d · Line %d", p+1, i+1), faceBig, panelX, 12, colText)
+		drawText(screen, "Click to draw: every card goes to hand, and the line is gone.", faceSmall, panelX, 42, colDim)
+		for j, c := range g.t.P[p].Lines[i] {
+			drawText(screen, c.Name, faceMid, panelX, 66+float32(j)*22, kindColors[c.Kind])
+			drawText(screen, fmt.Sprintf("%s · Cost %d", c.Kind, c.Cost), faceSmall, panelX+130, 68+float32(j)*22, colDim)
 		}
 	default:
 		for i, line := range wrap("Click an empty slot or a hand to add a card. Click a card to edit its ATK, HP, charges and cost, remove it, or move it. Each player's actions are beside their building row. Hold Shift for steps of 5.", faceMid, panelW) {
@@ -532,7 +692,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 	}
 	if g.msg != "" {
-		drawText(screen, g.msg, faceMid, panelX, screenH-150, colError)
+		drawText(screen, g.msg, faceMid, panelX, screenH-194, colError)
 	}
 	mx, my := ebiten.CursorPosition()
 	for _, b := range g.buttons {
@@ -541,6 +701,9 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 			c = colButtonHi
 		}
 		vector.FillRect(screen, b.r.x, b.r.y, b.r.w, b.r.h, c, false)
+		if b.hi {
+			vector.StrokeRect(screen, b.r.x-1, b.r.y-1, b.r.w+2, b.r.h+2, 2, colSelect, false)
+		}
 		tw := float32(text.Advance(b.label, faceMid))
 		drawText(screen, b.label, faceMid, b.r.x+max(6, (b.r.w-tw)/2), b.r.y+(b.r.h-16)/2, colText)
 	}
@@ -559,8 +722,7 @@ func main() {
 	ebiten.SetWindowTitle("fd9")
 	ebiten.SetWindowSize(screenW, screenH)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	rng := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
-	if err := ebiten.RunGame(&Game{t: table.New(rng), rng: rng}); err != nil {
+	if err := ebiten.RunGame(&Game{t: table.New()}); err != nil {
 		log.Fatal(err)
 	}
 }
