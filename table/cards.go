@@ -15,6 +15,7 @@ var (
 	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, ATK: 5, HP: 15}
 	Bulwark      = &Card{Name: "Bulwark", Kind: Unit, Type: "Lightning", Cost: 2, ATK: 0, HP: 20}
 	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, ATK: 3, HP: 3, Text: "Spend 3 Lightning charges from your Headquarters: this unit gains +9 ATK and +9 HP for good."}
+	Dynamo       = &Card{Name: "Dynamo", Kind: Unit, Type: "Lightning", Cost: 1, ATK: 3, HP: 3, Text: "In the attack phase, instead of attacking, this unit can give you 1 extra action next turn."}
 	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, ATK: 5, HP: 15, Text: "Spend 1 Lightning charge from your Headquarters: give one of your units +5 HP for good."}
 
 	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Gains a charge whenever you summon a Lightning unit."}
@@ -41,7 +42,7 @@ var starter = []struct {
 	c *Card
 	n int
 }{
-	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Sparkling, 1},
+	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Sparkling, 1}, {Dynamo, 1},
 	{Battery, 2}, {Sharpen, 1}, {Fortify, 1},
 }
 
@@ -68,7 +69,7 @@ func ByName(name string) *Card {
 
 // Pool lists every template, in the order the card picker shows them.
 var Pool = []*Card{
-	Soldier, Knight, Shieldbearer, Sentinel, Bulwark, Sparkling, Stormwarden,
+	Soldier, Knight, Shieldbearer, Sentinel, Bulwark, Sparkling, Dynamo, Stormwarden,
 	Headquarters, Barracks, Watchtower, Shrine, Battery,
 	SecondWind, Fireball, Insight, Thunderclap, Cataclysm, Sharpen, Fortify, Earthquake,
 	SpikePit, SmokeScreen,
