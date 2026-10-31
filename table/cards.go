@@ -9,16 +9,16 @@ func Make(tmpl *Card) *Card {
 }
 
 var (
-	Soldier      = &Card{Name: "Soldier", Kind: Unit, Type: "Lightning", Cost: 1, ATK: 5, HP: 5}
-	Knight       = &Card{Name: "Knight", Kind: Unit, Type: "Lightning", Cost: 2, ATK: 10, HP: 10}
-	Shieldbearer = &Card{Name: "Shieldbearer", Kind: Unit, Type: "Lightning", Cost: 1, ATK: 0, HP: 10}
-	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, ATK: 5, HP: 15}
-	Bulwark      = &Card{Name: "Bulwark", Kind: Unit, Type: "Lightning", Cost: 2, ATK: 0, HP: 20}
-	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, ATK: 3, HP: 3, Text: "Spend 3 Lightning charges from your Headquarters: this unit gains +9 ATK and +9 HP for good."}
-	Dynamo       = &Card{Name: "Dynamo", Kind: Unit, Type: "Lightning", Cost: 1, ATK: 3, HP: 3, Text: "In the attack phase, instead of attacking, this unit can give you 1 extra action next turn."}
-	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, ATK: 5, HP: 15, Text: "Spend 1 Lightning charge from your Headquarters: give one of your units +5 HP for good."}
+	Soldier      = &Card{Name: "Soldier", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 5, HP: 5}
+	Knight       = &Card{Name: "Knight", Kind: Unit, Type: "Lightning", Cost: 2, Tokens: 1, ATK: 10, HP: 10}
+	Shieldbearer = &Card{Name: "Shieldbearer", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 0, HP: 10}
+	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, Tokens: 1, ATK: 5, HP: 15}
+	Bulwark      = &Card{Name: "Bulwark", Kind: Unit, Type: "Lightning", Cost: 2, Tokens: 1, ATK: 0, HP: 20}
+	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 3, HP: 3, Text: "Consume 3 tokens: this unit gains +9 ATK and +9 HP for good."}
+	Dynamo       = &Card{Name: "Dynamo", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 3, HP: 3, Text: "In the attack phase, instead of attacking, this unit can give you 1 extra action next turn."}
+	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, Tokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
 
-	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose. Gains a charge whenever you summon a Lightning unit."}
+	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose."}
 	Barracks     = &Card{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 2 ATK."}
 	Watchtower   = &Card{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 3 HP."}
 	Shrine       = &Card{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Text: "At the start of your turn, repair your Headquarters by 3."}

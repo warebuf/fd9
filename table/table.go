@@ -2,7 +2,7 @@
 // by hand. You play both sides.
 //
 // Each side has a hand and three rows of 5 slots: units, buildings, and spells (spells and traps).
-// Each player starts with a Headquarters in the middle building slot, an action counter, and
+// Each player starts with a Headquarters in the middle building slot, tokens for actions, and
 // their deck split into lines. The hand is one line: picking another line puts the hand back in
 // its line and brings the new one out. Redealing shuffles the lines and hand into new lines.
 package table
@@ -15,11 +15,13 @@ import (
 )
 
 const (
-	Zones      = 5
-	HQZone     = Zones / 2
-	StartHQ    = 40
-	StartMaxAP = 2 // starting max actions per player
-	LineSize   = 5 // decks are dealt into lines of this many cards
+	Zones    = 5
+	HQZone   = Zones / 2
+	StartHQ  = 40
+	LineSize = 5 // decks are dealt into lines of this many cards
+
+	StartTokens     = 10 // tokens each player starts with
+	TokensPerAction = 5  // every this many tokens gives 1 action per turn
 )
 
 type Kind int
@@ -42,10 +44,8 @@ type Card struct {
 	ATK     int
 	HP      int
 	Charges int
-	// TypeCharges counts charges by unit type, e.g. "Lightning". The Headquarters gains one of a
-	// unit's type whenever its owner summons that unit.
-	TypeCharges map[string]int
-	Text        string // what the card does; empty for vanilla cards
+	Tokens  int    // tokens a unit adds to its owner's total when summoned
+	Text    string // what the card does; empty for vanilla cards
 }
 
 type Row int
@@ -69,12 +69,38 @@ type Spot struct {
 type Side struct {
 	Lines [][]*Card // the deck, split into lines
 	// Active is the line in hand, or -1. Its cards are Hand; Lines[Active] stays empty.
-	Active     int
-	Hand       []*Card
-	Field      [3][Zones]*Card // indexed by Row-1: spells, buildings, units
-	Actions    int
-	MaxActions int
+	Active int
+	Hand   []*Card
+	Field  [3][Zones]*Card // indexed by Row-1: spells, buildings, units
+	// Tokens give actions: 1 per turn for every TokensPerAction. Taking an action occupies a
+	// token until the turn's refill; consuming a token removes it for good.
+	Tokens   int
+	Occupied int
 }
+
+// MaxActions is how many actions the player gets per turn.
+func (s *Side) MaxActions() int { return s.Tokens / TokensPerAction }
+
+// Actions is how many actions the player has left this turn.
+func (s *Side) Actions() int { return max(0, s.MaxActions()-s.Occupied) }
+
+// Act takes an action, occupying a token.
+func (s *Side) Act() error {
+	if s.Actions() == 0 {
+		return errors.New("no actions left")
+	}
+	s.Occupied++
+	return nil
+}
+
+// Consume removes n tokens for good, free ones first.
+func (s *Side) Consume(n int) {
+	s.Tokens = max(0, s.Tokens-n)
+	s.Occupied = min(s.Occupied, s.Tokens)
+}
+
+// Refill frees every occupied token, for a new turn.
+func (s *Side) Refill() { s.Occupied = 0 }
 
 type Table struct {
 	P [2]*Side
@@ -86,7 +112,7 @@ type Table struct {
 func New(rng *rand.Rand) *Table {
 	t := &Table{}
 	for i := range t.P {
-		t.P[i] = &Side{Lines: deal(StarterDeck(), rng), Active: -1, Actions: StartMaxAP, MaxActions: StartMaxAP}
+		t.P[i] = &Side{Lines: deal(StarterDeck(), rng), Active: -1, Tokens: StartTokens}
 		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
 	}
 	return t
@@ -266,12 +292,6 @@ func copyCard(c *Card) *Card {
 		return nil
 	}
 	n := *c
-	if c.TypeCharges != nil {
-		n.TypeCharges = map[string]int{}
-		for k, v := range c.TypeCharges {
-			n.TypeCharges[k] = v
-		}
-	}
 	return &n
 }
 
@@ -313,19 +333,12 @@ func (t *Table) Put(s Spot, c *Card) error {
 	return nil
 }
 
-// summoned gives p's Headquarters a charge of c's type when c lands in a unit slot at s.
+// summoned adds c's tokens to p's total when c lands in a unit slot at s.
 func (t *Table) summoned(s Spot, c *Card) {
-	if s.Row != Units || c.Kind != Unit || c.Type == "" {
+	if s.Row != Units || c.Kind != Unit {
 		return
 	}
-	hq := t.HQ(s.Player)
-	if hq == nil {
-		return
-	}
-	if hq.TypeCharges == nil {
-		hq.TypeCharges = map[string]int{}
-	}
-	hq.TypeCharges[c.Type]++
+	t.P[s.Player].Tokens += c.Tokens
 }
 
 func (t *Table) place(s Spot, c *Card) error {

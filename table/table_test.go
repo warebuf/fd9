@@ -14,8 +14,8 @@ func TestNew(t *testing.T) {
 		if hq := tb.HQ(p); hq == nil || hq.HP != StartHQ || tb.At(Spot{p, Buildings, HQZone}) != hq {
 			t.Fatalf("player %d HQ %v", p, hq)
 		}
-		if s := tb.P[p]; s.Actions != StartMaxAP || s.MaxActions != StartMaxAP {
-			t.Fatalf("player %d actions %d/%d", p, s.Actions, s.MaxActions)
+		if s := tb.P[p]; s.Tokens != StartTokens || s.Occupied != 0 || s.Actions() != 2 || s.MaxActions() != 2 {
+			t.Fatalf("player %d tokens %d occupied %d", p, s.Tokens, s.Occupied)
 		}
 	}
 }
@@ -60,9 +60,32 @@ func TestClone(t *testing.T) {
 	c := tb.Clone()
 	tb.HQ(0).HP = 1
 	tb.P[0].Hand[0].ATK = 99
-	tb.P[0].Actions = 0
-	if c.HQ(0).HP != StartHQ || c.P[0].Hand[0].ATK != Soldier.ATK || c.P[0].Actions != StartMaxAP {
+	tb.P[0].Occupied = 2
+	if c.HQ(0).HP != StartHQ || c.P[0].Hand[0].ATK != Soldier.ATK || c.P[0].Occupied != 0 {
 		t.Fatal("clone shares state")
+	}
+}
+
+func TestTokens(t *testing.T) {
+	s := newTable().P[0]
+	if s.Act() != nil || s.Act() != nil || s.Act() == nil {
+		t.Fatal("10 tokens should give exactly 2 actions")
+	}
+	if s.Occupied != 2 || s.Actions() != 0 {
+		t.Fatalf("occupied %d, actions %d", s.Occupied, s.Actions())
+	}
+	s.Refill()
+	if s.Occupied != 0 || s.Actions() != 2 {
+		t.Fatal("refill")
+	}
+	s.Consume(1)
+	if s.Tokens != 9 || s.MaxActions() != 1 {
+		t.Fatalf("after consuming 1: %d tokens, %d max actions", s.Tokens, s.MaxActions())
+	}
+	s.Act()
+	s.Consume(9)
+	if s.Tokens != 0 || s.Occupied != 0 {
+		t.Fatalf("consumed everything: %d tokens, %d occupied", s.Tokens, s.Occupied)
 	}
 }
 
@@ -179,25 +202,22 @@ func TestMoveInLines(t *testing.T) {
 	}
 }
 
-func TestSummonChargesHQ(t *testing.T) {
+func TestSummonAddsTokens(t *testing.T) {
 	tb := newTable()
 	tb.Put(Spot{0, Hand, 0}, Make(Soldier))
 	if err := tb.Move(Spot{0, Hand, 0}, Spot{0, Units, 0}); err != nil {
 		t.Fatal(err)
 	}
-	tb.Put(Spot{0, Units, 1}, Make(Knight)) // straight from the card list
-	if got := tb.HQ(0).TypeCharges["Lightning"]; got != 2 {
-		t.Fatalf("HQ Lightning charges %d, want 2", got)
+	k := Make(Knight)
+	k.Tokens = 3
+	tb.Put(Spot{0, Units, 1}, k) // straight from the card list
+	if got := tb.P[0].Tokens; got != StartTokens+Soldier.Tokens+3 {
+		t.Fatalf("tokens %d, want %d", got, StartTokens+Soldier.Tokens+3)
 	}
 	tb.Move(Spot{0, Units, 0}, Spot{0, Units, 4}) // shuffling units around isn't a summon
 	tb.Put(Spot{0, Spells, 0}, Make(Sharpen))     // not a unit
-	if got := tb.HQ(0).TypeCharges["Lightning"]; got != 2 || tb.HQ(1).TypeCharges["Lightning"] != 0 {
-		t.Fatalf("HQ charges %d / %d", got, tb.HQ(1).TypeCharges["Lightning"])
-	}
-	c := tb.Clone()
-	tb.HQ(0).TypeCharges["Lightning"] = 9
-	if c.HQ(0).TypeCharges["Lightning"] != 2 {
-		t.Fatal("clone shares type charges")
+	if got := tb.P[0].Tokens; got != StartTokens+Soldier.Tokens+3 || tb.P[1].Tokens != StartTokens {
+		t.Fatalf("tokens %d / %d", got, tb.P[1].Tokens)
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"image/color"
 	"log"
 	"math/rand/v2"
-	"slices"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -228,43 +227,16 @@ type stat struct {
 	set  func(int)
 }
 
-// stats lists c's editable numbers: ATK, HP, charges, cost, and for the Headquarters a charge
-// count for every unit type.
+// stats lists c's editable numbers: ATK, HP, charges, cost, and for units the tokens they add.
 func stats(c *table.Card) []stat {
 	field := func(name string, v *int) stat {
 		return stat{name, func() int { return *v }, func(n int) { *v = n }}
 	}
 	sts := []stat{field("ATK", &c.ATK), field("HP", &c.HP), field("Charges", &c.Charges), field("Cost", &c.Cost)}
-	if c.Name != table.Headquarters.Name {
-		return sts
-	}
-	types := map[string]int{}
-	for _, t := range table.Pool {
-		if t.Type != "" {
-			types[t.Type] = 0
-		}
-	}
-	for t := range c.TypeCharges {
-		types[t] = 0
-	}
-	for _, typ := range sortedKeys(types) {
-		sts = append(sts, stat{typ + " charges", func() int { return c.TypeCharges[typ] }, func(n int) {
-			if c.TypeCharges == nil {
-				c.TypeCharges = map[string]int{}
-			}
-			c.TypeCharges[typ] = n
-		}})
+	if c.Kind == table.Unit {
+		sts = append(sts, field("Tokens", &c.Tokens))
 	}
 	return sts
-}
-
-func sortedKeys(m map[string]int) []string {
-	ks := make([]string, 0, len(m))
-	for k := range m {
-		ks = append(ks, k)
-	}
-	slices.Sort(ks)
-	return ks
 }
 
 func (g *Game) makeButtons() {
@@ -292,18 +264,15 @@ func (g *Game) makeButtons() {
 	for p := range 2 {
 		s := g.t.P[p]
 		y := rowY(p, table.Buildings)
-		counter := func(dy float32, v *int, low int) {
-			btn("−", rect{sideX + 70, y + dy, 26, 22}, func() {
-				g.edit(func() error { *v = max(low, *v-step()); return nil })
-			})
-			btn("+", rect{sideX + 100, y + dy, 26, 22}, func() {
-				g.edit(func() error { *v += step(); return nil })
-			})
-		}
-		counter(24, &s.Actions, 0)
-		counter(50, &s.MaxActions, 0)
-		btn("Refill", rect{sideX + 136, y + 24, 60, 48}, func() {
-			g.edit(func() error { s.Actions = s.MaxActions; return nil })
+		btn("Consume", rect{sideX + 90, y + 24, 70, 22}, func() {
+			g.edit(func() error { s.Consume(step()); return nil })
+		})
+		btn("+", rect{sideX + 164, y + 24, 26, 22}, func() {
+			g.edit(func() error { s.Tokens += step(); return nil })
+		})
+		btn("Act", rect{sideX + 90, y + 50, 70, 22}, func() { g.edit(s.Act) })
+		btn("Refill", rect{sideX + 164, y + 50, 60, 22}, func() {
+			g.edit(func() error { s.Refill(); return nil })
 		})
 
 		// lines, beside the spell row: click one to make it the hand
@@ -624,9 +593,9 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 		drawText(screen, fmt.Sprintf("HQ %d", hq.HP), faceBig, sideX, y+32, colText)
 	}
 	y = rowY(p, table.Buildings)
-	drawText(screen, "Actions", faceSmall, sideX, y+4, colDim)
-	drawText(screen, fmt.Sprintf("now %d", s.Actions), faceMid, sideX, y+26, colText)
-	drawText(screen, fmt.Sprintf("max %d", s.MaxActions), faceMid, sideX, y+52, colText)
+	drawText(screen, fmt.Sprintf("Tokens (%d occupied)", s.Occupied), faceSmall, sideX, y+4, colDim)
+	drawText(screen, fmt.Sprintf("tokens %d", s.Tokens), faceMid, sideX, y+26, colText)
+	drawText(screen, fmt.Sprintf("acts %d/%d", s.Actions(), s.MaxActions()), faceMid, sideX, y+52, colText)
 	y = rowY(p, table.Spells)
 	drawText(screen, "Lines", faceMid, sideX, y+6, colText)
 	if more := len(s.Lines) - boardLines; more > 0 {
@@ -647,19 +616,16 @@ func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 			drawText(screen, line, faceSmall, r.x+4, r.y+3+float32(i)*13, colInk)
 		}
 	}
+	var extra []string
 	if c.Charges != 0 {
-		drawText(screen, fmt.Sprintf("Chg %d", c.Charges), faceTiny, r.x+4, r.y+r.h-44, colInk)
+		extra = append(extra, fmt.Sprintf("Chg %d", c.Charges))
 	}
+	if c.Tokens != 0 {
+		extra = append(extra, fmt.Sprintf("Tok %+d", c.Tokens))
+	}
+	drawText(screen, strings.Join(extra, " "), faceTiny, r.x+4, r.y+r.h-44, colInk)
 	if c.Name != table.Headquarters.Name {
 		drawText(screen, fmt.Sprintf("Cost %d", c.Cost), faceTiny, r.x+4, r.y+r.h-30, colInk)
-	} else {
-		y := r.y + r.h - 30
-		for _, typ := range sortedKeys(c.TypeCharges) {
-			if n := c.TypeCharges[typ]; n != 0 {
-				drawText(screen, fmt.Sprintf("%s %d", typ, n), faceTiny, r.x+4, y, colInk)
-				y -= 13
-			}
-		}
 	}
 	switch c.Kind {
 	case table.Unit:
@@ -755,7 +721,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 			drawText(screen, fmt.Sprintf("%s · Cost %d", c.Kind, c.Cost), faceSmall, panelX+130, 68+float32(j)*22, colDim)
 		}
 	default:
-		for i, line := range wrap("Click an empty slot or a hand to add a card. Click a card to edit its ATK, HP, charges and cost, remove it, or move it. Each player's actions are beside their building row. Hold Shift for steps of 5.", faceMid, panelW) {
+		for i, line := range wrap("Click an empty slot or a hand to add a card. Click a card to edit its numbers, remove it, or move it. Each player's tokens and actions are beside their building row. Hold Shift for steps of 5.", faceMid, panelW) {
 			drawText(screen, line, faceMid, panelX, 12+float32(i)*20, colDim)
 		}
 	}
