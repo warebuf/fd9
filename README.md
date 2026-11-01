@@ -11,7 +11,7 @@ A sandbox card table in Go ([Ebitengine](https://ebitengine.org)). There are **n
 
 Each side has a hand and three rows of 5 slots: **units**, **buildings**, and **spells** (spells and traps). Each player starts with a **Headquarters** (40 HP) in the middle building slot, **10 tokens** (max 10), and a 17-card deck (6 Soldiers, 5 Knights, Shieldbearer, Sentinel, Bulwark, Sparkling, Sharpen, Fortify) shuffled and dealt into **lines**.
 
-The one automatic thing: when a unit lands in its owner's unit row from anywhere but another unit slot (a summon), that player's **max tokens** go up by 1 and they spend **5 tokens** (shown as Tok +1/−5 on the card). You can edit both numbers on a unit like any other.
+The one automatic thing: when a unit lands in its owner's unit row from anywhere but another unit slot (a summon), that player's **max tokens** go up by 1 (Max +1 on the card) You can edit a unit's max tokens like any other number. Playing a card costs **5 tokens per point of cost** (1 cost = 5, 2 cost = 10); you take those off yourself with the − beside your tokens.
 
 **Tokens:** each player starts with 10 tokens and a max of 10. Refill sets tokens back to max (a new turn). Cards can **consume** tokens, removing them.
 
@@ -22,7 +22,7 @@ The one automatic thing: when a unit lands in its owner's unit row from anywhere
 ## Controls
 
 - **Add a card:** click an empty slot or a hand, then pick a card from the list on the right.
-- **Edit a card:** click it, then use − / + for ATK, HP, charges, cost and (units) max tokens and token cost.
+- **Edit a card:** click it, then use − / + for ATK, HP, charges, cost and (units) max tokens.
 - **Move a card:** click it, then click an empty slot or either hand.
 - **Lines:** beside each spell row is a button per line (hover to see its cards, click to make it the hand; the one in hand is outlined), and Redeal deals that player's remaining cards into new lines of 5 (undoable). **Edit lines** (bottom right) opens the line editor: pick a player, click a card, then Move here on another line or New line; a line left empty is removed. Each line there has a Pick button too, and the one in hand can be edited like the rest. A selected card on the table can go into any of its owner's lines, or a new one.
 - **Saved lines:** in the line editor, type a name and Save to keep the shown player's lines (the hand counts as its line). Load puts a saved lineup on the shown player, replacing their lines and hand (undoable). Saves keep card names only, not edited numbers, and live in `lines.json` in your config directory (`~/.config/fd9/` on Linux); saving under an existing name replaces it.

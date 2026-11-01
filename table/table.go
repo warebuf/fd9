@@ -20,7 +20,8 @@ const (
 	StartHQ  = 40
 	LineSize = 5 // decks are dealt into lines of this many cards
 
-	StartTokens = 10 // tokens (and max tokens) each player starts with
+	StartTokens   = 10 // tokens (and max tokens) each player starts with
+	TokensPerCost = 5  // tokens spent per point of Cost: a 2-cost unit spends 10
 )
 
 type Kind int
@@ -43,10 +44,9 @@ type Card struct {
 	ATK     int
 	HP      int
 	Charges int
-	// When a unit is summoned, its owner's max tokens go up by MaxTokens and they spend TokenCost
-	// tokens.
+	// When a unit is summoned, its owner's max tokens go up by MaxTokens. Playing a card costs
+	// Cost*TokensPerCost tokens, which you take off by hand.
 	MaxTokens int
-	TokenCost int
 	Text      string // what the card does; empty for vanilla cards
 }
 
@@ -320,9 +320,7 @@ func (t *Table) summoned(s Spot, c *Card) {
 	if s.Row != Units || c.Kind != Unit {
 		return
 	}
-	side := t.P[s.Player]
-	side.MaxTokens += c.MaxTokens
-	side.Consume(c.TokenCost)
+	t.P[s.Player].MaxTokens += c.MaxTokens
 }
 
 func (t *Table) place(s Spot, c *Card) error {

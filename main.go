@@ -235,7 +235,7 @@ func stats(c *table.Card) []stat {
 	}
 	sts := []stat{field("ATK", &c.ATK), field("HP", &c.HP), field("Charges", &c.Charges), field("Cost", &c.Cost)}
 	if c.Kind == table.Unit {
-		sts = append(sts, field("Max tokens", &c.MaxTokens), field("Token cost", &c.TokenCost))
+		sts = append(sts, field("Max tokens", &c.MaxTokens))
 	}
 	return sts
 }
@@ -626,8 +626,8 @@ func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 	if c.Charges != 0 {
 		extra = append(extra, fmt.Sprintf("Chg %d", c.Charges))
 	}
-	if c.MaxTokens != 0 || c.TokenCost != 0 {
-		extra = append(extra, fmt.Sprintf("Tok %+d/−%d", c.MaxTokens, c.TokenCost))
+	if c.MaxTokens != 0 {
+		extra = append(extra, fmt.Sprintf("Max %+d", c.MaxTokens))
 	}
 	drawText(screen, strings.Join(extra, " "), faceTiny, r.x+4, r.y+r.h-44, colInk)
 	if c.Name != table.Headquarters.Name {
@@ -666,7 +666,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		drawText(screen, c.Name, faceBig, panelX, 12, kindColors[c.Kind])
 		info := c.Kind.String()
 		if c.Name != table.Headquarters.Name {
-			info += fmt.Sprintf(" · Cost %d", c.Cost)
+			info += fmt.Sprintf(" · Cost %d (%d tokens)", c.Cost, c.Cost*table.TokensPerCost)
 		}
 		if c.Type != "" {
 			info += " · " + c.Type

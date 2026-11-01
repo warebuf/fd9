@@ -191,33 +191,30 @@ func TestMoveInLines(t *testing.T) {
 	}
 }
 
-func TestSummonTokens(t *testing.T) {
+func TestSummonRaisesMaxTokens(t *testing.T) {
 	tb := newTable()
 	s := tb.P[0]
 	tb.Put(Spot{0, Hand, 0}, Make(Soldier))
 	if err := tb.Move(Spot{0, Hand, 0}, Spot{0, Units, 0}); err != nil {
 		t.Fatal(err)
 	}
-	if s.Tokens != StartTokens-5 || s.MaxTokens != StartTokens+1 {
-		t.Fatalf("after a Soldier: %d/%d", s.Tokens, s.MaxTokens)
+	if s.Tokens != StartTokens || s.MaxTokens != StartTokens+1 {
+		t.Fatalf("after a Soldier: %d/%d (tokens are spent by hand)", s.Tokens, s.MaxTokens)
 	}
 	k := Make(Knight)
-	k.MaxTokens, k.TokenCost = 3, 2
-	tb.Put(Spot{0, Units, 1}, k) // straight from the card list, with edited numbers
-	if s.Tokens != StartTokens-7 || s.MaxTokens != StartTokens+4 {
-		t.Fatalf("after the Knight: %d/%d", s.Tokens, s.MaxTokens)
+	k.MaxTokens = 3
+	tb.Put(Spot{0, Units, 1}, k) // straight from the card list, with an edited number
+	if s.MaxTokens != StartTokens+4 {
+		t.Fatalf("after the Knight: max %d", s.MaxTokens)
 	}
 	tb.Move(Spot{0, Units, 0}, Spot{0, Units, 4}) // shuffling units around isn't a summon
 	tb.Put(Spot{0, Spells, 0}, Make(Sharpen))     // not a unit
-	if s.Tokens != StartTokens-7 || s.MaxTokens != StartTokens+4 || tb.P[1].Tokens != StartTokens {
-		t.Fatalf("tokens %d/%d, Player 2 %d", s.Tokens, s.MaxTokens, tb.P[1].Tokens)
+	if s.MaxTokens != StartTokens+4 || tb.P[1].MaxTokens != StartTokens {
+		t.Fatalf("max %d, Player 2 %d", s.MaxTokens, tb.P[1].MaxTokens)
 	}
-	tb.Put(Spot{0, Units, 2}, Make(Soldier)) // 3 tokens left: can't go below 0
-	if s.Tokens != 0 {
-		t.Fatalf("tokens %d", s.Tokens)
-	}
+	s.Consume(20)
 	s.Refill()
-	if s.Tokens != StartTokens+5 {
+	if s.Tokens != StartTokens+4 {
 		t.Fatalf("after refill: %d", s.Tokens)
 	}
 }
