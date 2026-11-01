@@ -30,7 +30,7 @@ var (
 	Cataclysm   = &Card{Name: "Cataclysm", Kind: Spell, Text: "Destroy all units on the field."}
 	Sharpen     = &Card{Name: "Sharpen", Kind: Spell, Text: "Give one of your units +5 ATK for good."}
 	Fortify     = &Card{Name: "Fortify", Kind: Spell, Text: "Give one of your units or buildings +5 HP for good."}
-	Rally       = &Card{Name: "Rally", Kind: Spell, Text: "Summon three 0/1 Recruits."}
+	Rally       = &Card{Name: "Rally", Kind: Spell, Cost: 1, Text: "Costs 5 max tokens. Summon three 0/1 Recruits."}
 	Earthquake  = &Card{Name: "Earthquake", Kind: Spell, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
 	SpikePit    = &Card{Name: "Spike Pit", Kind: Trap, Cost: 1, Text: "When your opponent attacks: destroy the attacking unit."}
