@@ -9,13 +9,13 @@ A sandbox card table in Go ([Ebitengine](https://ebitengine.org)). There are **n
 
 ## The table
 
-Each side has a hand and three rows of 5 slots: **units**, **buildings**, and **spells** (spells and traps). Each player starts with a **Headquarters** (40 HP) in the middle building slot, **10 tokens** (max 10), and a 17-card deck (6 Soldiers, 5 Knights, Shieldbearer, Sentinel, Wilfork, Sparkling, Sharpen, Fortify) shuffled and dealt into **lines**.
+Each side has a hand and three rows of 5 slots: **units**, **buildings**, and **spells** (spells and traps). Each player starts with a **Headquarters** (40 HP) in the middle building slot, **10 tokens** (max 10), and a 18-card deck (6 Soldiers, 5 Knights, Shieldbearer, Sentinel, Wilfork, Sparkling, Sharpen, Fortify, Rally) shuffled and dealt into **lines**.
 
 The one automatic thing: when a unit lands in its owner's unit row from anywhere but another unit slot (a summon), that player's **max tokens** go up by 1 (Max +1 on the card) You can edit a unit's max tokens like any other number. Playing a card costs **5 tokens per point of cost** (1 cost = 5, 2 cost = 10); you take those off yourself with the − beside your tokens.
 
 **Tokens:** each player starts with 10 tokens and a max of 10. Refill sets tokens back to max (a new turn). Cards can **consume** tokens, removing them.
 
-**Lines:** like lines in hockey, each player's deck is split into lines, four to start (5, 5, 5 and 2) (shuffled each game), and your hand is one of them: pick a line and it becomes your hand. Picking another line puts the hand back in its own line, minus whatever you played from it, and brings the new line out; a line with nothing left is dropped when you switch away from it. Lines can be any size and there can be any number of them; set them up in the line editor. **Redeal** gathers a player's lines and hand, shuffles them, and deals new lines of 5 (the last takes what's left).
+**Lines:** like lines in hockey, each player's deck is split into lines, four to start (5, 5, 5 and 3) (shuffled each game), and your hand is one of them: pick a line and it becomes your hand. Picking another line puts the hand back in its own line, minus whatever you played from it, and brings the new line out; a line with nothing left is dropped when you switch away from it. Lines can be any size and there can be any number of them; set them up in the line editor. **Redeal** gathers a player's lines and hand, shuffles them, and deals new lines of 5 (the last takes what's left).
 
 **Attack phase:** "attacks first" beside a player's name marks who starts the attack phase. It starts on Player 1; click it (or press B) to give it to the other player.
 
