@@ -14,7 +14,7 @@ var (
 	Shieldbearer = &Card{Name: "Shieldbearer", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, ATK: 0, HP: 10}
 	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, ATK: 5, HP: 15}
 	Wilfork      = &Card{Name: "Wilfork", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, ATK: 0, HP: 20}
-	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Consume 3 tokens: this unit gains +9 ATK and +9 HP for good."}
+	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Once per game: consume 3 max tokens, and this unit gains +9 ATK and +9 HP for good."}
 	Recruit      = &Card{Name: "Recruit", Kind: Unit, Type: "Lightning", ATK: 0, HP: 1}
 	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, MaxTokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
 
