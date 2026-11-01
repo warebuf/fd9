@@ -15,6 +15,7 @@ var (
 	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, ATK: 5, HP: 15}
 	Wilfork      = &Card{Name: "Wilfork", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, ATK: 0, HP: 20}
 	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Consume 3 tokens: this unit gains +9 ATK and +9 HP for good."}
+	Recruit      = &Card{Name: "Recruit", Kind: Unit, Type: "Lightning", ATK: 0, HP: 1}
 	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, MaxTokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
 
 	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose."}
@@ -29,6 +30,7 @@ var (
 	Cataclysm   = &Card{Name: "Cataclysm", Kind: Spell, Text: "Destroy all units on the field."}
 	Sharpen     = &Card{Name: "Sharpen", Kind: Spell, Text: "Give one of your units +5 ATK for good."}
 	Fortify     = &Card{Name: "Fortify", Kind: Spell, Text: "Give one of your units or buildings +5 HP for good."}
+	Rally       = &Card{Name: "Rally", Kind: Spell, Text: "Summon three 0/1 Recruits."}
 	Earthquake  = &Card{Name: "Earthquake", Kind: Spell, Text: "Destroy all buildings your opponent controls, except Headquarters."}
 
 	SpikePit    = &Card{Name: "Spike Pit", Kind: Trap, Cost: 1, Text: "When your opponent attacks: destroy the attacking unit."}
@@ -67,8 +69,8 @@ func ByName(name string) *Card {
 
 // Pool lists every template, in the order the card picker shows them.
 var Pool = []*Card{
-	Soldier, Knight, Shieldbearer, Sentinel, Wilfork, Sparkling, Stormwarden,
+	Soldier, Knight, Shieldbearer, Sentinel, Wilfork, Sparkling, Stormwarden, Recruit,
 	Headquarters, Barracks, Watchtower, Shrine,
-	SecondWind, Fireball, Insight, Thunderclap, Cataclysm, Sharpen, Fortify, Earthquake,
+	SecondWind, Fireball, Insight, Thunderclap, Cataclysm, Sharpen, Fortify, Rally, Earthquake,
 	SpikePit, SmokeScreen,
 }
