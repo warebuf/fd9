@@ -370,7 +370,7 @@ func (g *Game) makeButtons() {
 			switch ls := g.lineSel; {
 			case ls == nil && i != g.t.P[p].Active:
 				btn("Pick", act, func() { g.pickLine(p, i) })
-			case ls.line != i:
+			case ls != nil && ls.line != i:
 				btn("Move here", act, func() { g.moveInLines(i) })
 			}
 		}
@@ -762,13 +762,20 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 
 func (g *Game) Layout(int, int) (int, int) { return screenW, screenH }
 
-func main() {
+func loadFonts() error {
 	var err error
 	fontSrc, err = text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	faceTiny, faceSmall, faceMid, faceBig = face(10), face(11), face(14), face(20)
+	return nil
+}
+
+func main() {
+	if err := loadFonts(); err != nil {
+		log.Fatal(err)
+	}
 
 	ebiten.SetWindowTitle("fd9")
 	ebiten.SetWindowSize(screenW, screenH)
