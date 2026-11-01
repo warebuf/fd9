@@ -9,19 +9,18 @@ func Make(tmpl *Card) *Card {
 }
 
 var (
-	Soldier      = &Card{Name: "Soldier", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 5, HP: 5}
-	Knight       = &Card{Name: "Knight", Kind: Unit, Type: "Lightning", Cost: 2, Tokens: 1, ATK: 10, HP: 10}
-	Shieldbearer = &Card{Name: "Shieldbearer", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 0, HP: 10}
-	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, Tokens: 1, ATK: 5, HP: 15}
-	Bulwark      = &Card{Name: "Bulwark", Kind: Unit, Type: "Lightning", Cost: 2, Tokens: 1, ATK: 0, HP: 20}
-	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, Tokens: 1, ATK: 3, HP: 3, Text: "Consume 3 tokens: this unit gains +9 ATK and +9 HP for good."}
-	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, Tokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
+	Soldier      = &Card{Name: "Soldier", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, TokenCost: 5, ATK: 5, HP: 5}
+	Knight       = &Card{Name: "Knight", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, TokenCost: 5, ATK: 10, HP: 10}
+	Shieldbearer = &Card{Name: "Shieldbearer", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, TokenCost: 5, ATK: 0, HP: 10}
+	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, TokenCost: 5, ATK: 5, HP: 15}
+	Bulwark      = &Card{Name: "Bulwark", Kind: Unit, Type: "Lightning", Cost: 2, MaxTokens: 1, TokenCost: 5, ATK: 0, HP: 20}
+	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Type: "Lightning", Cost: 1, MaxTokens: 1, TokenCost: 5, ATK: 3, HP: 3, Text: "Consume 3 tokens: this unit gains +9 ATK and +9 HP for good."}
+	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Type: "Lightning", Cost: 3, MaxTokens: 1, TokenCost: 5, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
 
 	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose."}
 	Barracks     = &Card{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 2 ATK."}
 	Watchtower   = &Card{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 3 HP."}
 	Shrine       = &Card{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Text: "At the start of your turn, repair your Headquarters by 3."}
-	Battery      = &Card{Name: "Battery", Kind: Building, Cost: 2, HP: 10, Text: "At the start of each planning phase, gain 1 action."}
 
 	SecondWind  = &Card{Name: "Second Wind", Kind: Spell, Text: "Repair your Headquarters by 10."}
 	Fireball    = &Card{Name: "Fireball", Kind: Spell, Text: "Deal 8 damage to your opponent's Headquarters."}
@@ -42,10 +41,10 @@ var starter = []struct {
 	n int
 }{
 	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Bulwark, 1}, {Sparkling, 1},
-	{Battery, 2}, {Sharpen, 1}, {Fortify, 1},
+	{Sharpen, 1}, {Fortify, 1},
 }
 
-// StarterDeck returns a fresh, unshuffled 19-card deck.
+// StarterDeck returns a fresh, unshuffled 17-card deck.
 func StarterDeck() []*Card {
 	var deck []*Card
 	for _, e := range starter {
@@ -69,7 +68,7 @@ func ByName(name string) *Card {
 // Pool lists every template, in the order the card picker shows them.
 var Pool = []*Card{
 	Soldier, Knight, Shieldbearer, Sentinel, Bulwark, Sparkling, Stormwarden,
-	Headquarters, Barracks, Watchtower, Shrine, Battery,
+	Headquarters, Barracks, Watchtower, Shrine,
 	SecondWind, Fireball, Insight, Thunderclap, Cataclysm, Sharpen, Fortify, Earthquake,
 	SpikePit, SmokeScreen,
 }

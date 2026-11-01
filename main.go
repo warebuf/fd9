@@ -227,14 +227,15 @@ type stat struct {
 	set  func(int)
 }
 
-// stats lists c's editable numbers: ATK, HP, charges, cost, and for units the tokens they add.
+// stats lists c's editable numbers: ATK, HP, charges, cost, and for units the max tokens they add
+// and the tokens they cost when summoned.
 func stats(c *table.Card) []stat {
 	field := func(name string, v *int) stat {
 		return stat{name, func() int { return *v }, func(n int) { *v = n }}
 	}
 	sts := []stat{field("ATK", &c.ATK), field("HP", &c.HP), field("Charges", &c.Charges), field("Cost", &c.Cost)}
 	if c.Kind == table.Unit {
-		sts = append(sts, field("Tokens", &c.Tokens))
+		sts = append(sts, field("Max tokens", &c.MaxTokens), field("Token cost", &c.TokenCost))
 	}
 	return sts
 }
@@ -260,7 +261,7 @@ func (g *Game) makeButtons() {
 		}
 	}
 
-	// action counters, beside each side's building row
+	// tokens, beside each side's building row
 	for p := range 2 {
 		s := g.t.P[p]
 		y := rowY(p, table.Buildings)
@@ -270,8 +271,13 @@ func (g *Game) makeButtons() {
 		btn("+", rect{sideX + 120, y + 24, 26, 22}, func() {
 			g.edit(func() error { s.Tokens += step(); return nil })
 		})
-		btn("Act", rect{sideX + 90, y + 50, 70, 22}, func() { g.edit(s.Act) })
-		btn("Refill", rect{sideX + 164, y + 50, 60, 22}, func() {
+		btn("−", rect{sideX + 90, y + 50, 26, 22}, func() {
+			g.edit(func() error { s.MaxTokens = max(0, s.MaxTokens-step()); return nil })
+		})
+		btn("+", rect{sideX + 120, y + 50, 26, 22}, func() {
+			g.edit(func() error { s.MaxTokens += step(); return nil })
+		})
+		btn("Refill", rect{sideX + 154, y + 24, 60, 48}, func() {
 			g.edit(func() error { s.Refill(); return nil })
 		})
 
@@ -593,9 +599,9 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 		drawText(screen, fmt.Sprintf("HQ %d", hq.HP), faceBig, sideX, y+32, colText)
 	}
 	y = rowY(p, table.Buildings)
-	drawText(screen, fmt.Sprintf("Tokens (%d occupied)", s.Occupied), faceSmall, sideX, y+4, colDim)
+	drawText(screen, "Tokens", faceSmall, sideX, y+4, colDim)
 	drawText(screen, fmt.Sprintf("tokens %d", s.Tokens), faceMid, sideX, y+26, colText)
-	drawText(screen, fmt.Sprintf("actions %d/%d", s.Actions(), s.MaxActions()), faceMid, sideX, y+52, colText)
+	drawText(screen, fmt.Sprintf("max %d", s.MaxTokens), faceMid, sideX, y+52, colText)
 	y = rowY(p, table.Spells)
 	drawText(screen, "Lines", faceMid, sideX, y+6, colText)
 	if more := len(s.Lines) - boardLines; more > 0 {
@@ -620,8 +626,8 @@ func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 	if c.Charges != 0 {
 		extra = append(extra, fmt.Sprintf("Chg %d", c.Charges))
 	}
-	if c.Tokens != 0 {
-		extra = append(extra, fmt.Sprintf("Tok %+d", c.Tokens))
+	if c.MaxTokens != 0 || c.TokenCost != 0 {
+		extra = append(extra, fmt.Sprintf("Tok %+d/−%d", c.MaxTokens, c.TokenCost))
 	}
 	drawText(screen, strings.Join(extra, " "), faceTiny, r.x+4, r.y+r.h-44, colInk)
 	if c.Name != table.Headquarters.Name {
@@ -721,7 +727,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 			drawText(screen, fmt.Sprintf("%s · Cost %d", c.Kind, c.Cost), faceSmall, panelX+130, 68+float32(j)*22, colDim)
 		}
 	default:
-		for i, line := range wrap("Click an empty slot or a hand to add a card. Click a card to edit its numbers, remove it, or move it. Each player's tokens and actions are beside their building row. Hold Shift for steps of 5.", faceMid, panelW) {
+		for i, line := range wrap("Click an empty slot or a hand to add a card. Click a card to edit its numbers, remove it, or move it. Each player's tokens are beside their building row. Hold Shift for steps of 5.", faceMid, panelW) {
 			drawText(screen, line, faceMid, panelX, 12+float32(i)*20, colDim)
 		}
 	}

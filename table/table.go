@@ -2,7 +2,7 @@
 // by hand. You play both sides.
 //
 // Each side has a hand and three rows of 5 slots: units, buildings, and spells (spells and traps).
-// Each player starts with a Headquarters in the middle building slot, tokens for actions, and
+// Each player starts with a Headquarters in the middle building slot, tokens, and
 // their deck split into lines. The hand is one line: picking another line puts the hand back in
 // its line and brings the new one out. Redealing shuffles the lines and hand into new lines.
 package table
@@ -20,8 +20,7 @@ const (
 	StartHQ  = 40
 	LineSize = 5 // decks are dealt into lines of this many cards
 
-	StartTokens     = 10 // tokens each player starts with
-	TokensPerAction = 5  // every this many tokens gives 1 action per turn
+	StartTokens = 10 // tokens (and max tokens) each player starts with
 )
 
 type Kind int
@@ -44,8 +43,11 @@ type Card struct {
 	ATK     int
 	HP      int
 	Charges int
-	Tokens  int    // tokens a unit adds to its owner's total when summoned
-	Text    string // what the card does; empty for vanilla cards
+	// When a unit is summoned, its owner's max tokens go up by MaxTokens and they spend TokenCost
+	// tokens.
+	MaxTokens int
+	TokenCost int
+	Text      string // what the card does; empty for vanilla cards
 }
 
 type Row int
@@ -69,38 +71,18 @@ type Spot struct {
 type Side struct {
 	Lines [][]*Card // the deck, split into lines
 	// Active is the line in hand, or -1. Its cards are Hand; Lines[Active] stays empty.
-	Active int
-	Hand   []*Card
-	Field  [3][Zones]*Card // indexed by Row-1: spells, buildings, units
-	// Tokens give actions: 1 per turn for every TokensPerAction. Taking an action occupies a
-	// token until the turn's refill; consuming a token removes it for good.
-	Tokens   int
-	Occupied int
+	Active    int
+	Hand      []*Card
+	Field     [3][Zones]*Card // indexed by Row-1: spells, buildings, units
+	Tokens    int
+	MaxTokens int
 }
 
-// MaxActions is how many actions the player gets per turn.
-func (s *Side) MaxActions() int { return s.Tokens / TokensPerAction }
+// Consume removes n tokens.
+func (s *Side) Consume(n int) { s.Tokens = max(0, s.Tokens-n) }
 
-// Actions is how many actions the player has left this turn.
-func (s *Side) Actions() int { return max(0, s.MaxActions()-s.Occupied) }
-
-// Act takes an action, occupying a token.
-func (s *Side) Act() error {
-	if s.Actions() == 0 {
-		return errors.New("no actions left")
-	}
-	s.Occupied++
-	return nil
-}
-
-// Consume removes n tokens for good, free ones first.
-func (s *Side) Consume(n int) {
-	s.Tokens = max(0, s.Tokens-n)
-	s.Occupied = min(s.Occupied, s.Tokens)
-}
-
-// Refill frees every occupied token, for a new turn.
-func (s *Side) Refill() { s.Occupied = 0 }
+// Refill sets tokens back to max, for a new turn.
+func (s *Side) Refill() { s.Tokens = s.MaxTokens }
 
 type Table struct {
 	P [2]*Side
@@ -112,7 +94,7 @@ type Table struct {
 func New(rng *rand.Rand) *Table {
 	t := &Table{}
 	for i := range t.P {
-		t.P[i] = &Side{Lines: deal(StarterDeck(), rng), Active: -1, Tokens: StartTokens}
+		t.P[i] = &Side{Lines: deal(StarterDeck(), rng), Active: -1, Tokens: StartTokens, MaxTokens: StartTokens}
 		t.P[i].Field[Buildings-1][HQZone] = Make(Headquarters)
 	}
 	return t
@@ -338,7 +320,9 @@ func (t *Table) summoned(s Spot, c *Card) {
 	if s.Row != Units || c.Kind != Unit {
 		return
 	}
-	t.P[s.Player].Tokens += c.Tokens
+	side := t.P[s.Player]
+	side.MaxTokens += c.MaxTokens
+	side.Consume(c.TokenCost)
 }
 
 func (t *Table) place(s Spot, c *Card) error {

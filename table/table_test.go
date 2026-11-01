@@ -14,8 +14,8 @@ func TestNew(t *testing.T) {
 		if hq := tb.HQ(p); hq == nil || hq.HP != StartHQ || tb.At(Spot{p, Buildings, HQZone}) != hq {
 			t.Fatalf("player %d HQ %v", p, hq)
 		}
-		if s := tb.P[p]; s.Tokens != StartTokens || s.Occupied != 0 || s.Actions() != 2 || s.MaxActions() != 2 {
-			t.Fatalf("player %d tokens %d occupied %d", p, s.Tokens, s.Occupied)
+		if s := tb.P[p]; s.Tokens != StartTokens || s.MaxTokens != StartTokens {
+			t.Fatalf("player %d tokens %d/%d", p, s.Tokens, s.MaxTokens)
 		}
 	}
 }
@@ -60,32 +60,21 @@ func TestClone(t *testing.T) {
 	c := tb.Clone()
 	tb.HQ(0).HP = 1
 	tb.P[0].Hand[0].ATK = 99
-	tb.P[0].Occupied = 2
-	if c.HQ(0).HP != StartHQ || c.P[0].Hand[0].ATK != Soldier.ATK || c.P[0].Occupied != 0 {
+	tb.P[0].Tokens = 2
+	if c.HQ(0).HP != StartHQ || c.P[0].Hand[0].ATK != Soldier.ATK || c.P[0].Tokens != StartTokens {
 		t.Fatal("clone shares state")
 	}
 }
 
 func TestTokens(t *testing.T) {
 	s := newTable().P[0]
-	if s.Act() != nil || s.Act() != nil || s.Act() == nil {
-		t.Fatal("10 tokens should give exactly 2 actions")
-	}
-	if s.Occupied != 2 || s.Actions() != 0 {
-		t.Fatalf("occupied %d, actions %d", s.Occupied, s.Actions())
-	}
-	s.Refill()
-	if s.Occupied != 0 || s.Actions() != 2 {
-		t.Fatal("refill")
-	}
 	s.Consume(1)
-	if s.Tokens != 9 || s.MaxActions() != 1 {
-		t.Fatalf("after consuming 1: %d tokens, %d max actions", s.Tokens, s.MaxActions())
+	if s.Tokens != 9 {
+		t.Fatalf("after consuming 1: %d tokens", s.Tokens)
 	}
-	s.Act()
-	s.Consume(9)
-	if s.Tokens != 0 || s.Occupied != 0 {
-		t.Fatalf("consumed everything: %d tokens, %d occupied", s.Tokens, s.Occupied)
+	s.Consume(20)
+	if s.Tokens != 0 {
+		t.Fatalf("consumed more than there were: %d tokens", s.Tokens)
 	}
 }
 
@@ -100,7 +89,7 @@ func lens(ls [][]*Card) []int {
 func TestLines(t *testing.T) {
 	tb := newTable()
 	s := tb.P[0]
-	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 4}) || s.Active != -1 {
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 2}) || s.Active != -1 {
 		t.Fatalf("starting lines %v, active %d", got, s.Active)
 	}
 	line1, line2 := slices.Clone(s.Lines[1]), slices.Clone(s.Lines[2])
@@ -118,7 +107,7 @@ func TestLines(t *testing.T) {
 	if err := tb.PickLine(0, 4); err == nil {
 		t.Fatal("picked a line that isn't there")
 	}
-	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{5, 4, 0, 4, 1}) || s.Lines[4][0] != line2[0] {
+	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{5, 4, 0, 2, 1}) || s.Lines[4][0] != line2[0] {
 		t.Fatalf("to a new line: %v, lines %v", err, lens(s.Lines))
 	}
 	if err := tb.ToLine(Spot{0, Units, 0}, 0, 2); err != nil || len(s.Hand) != 5 || s.Hand[4] != line1[0] {
@@ -153,7 +142,7 @@ func TestNewShuffles(t *testing.T) {
 	for _, l := range a.LineNames(0) {
 		n += len(l)
 	}
-	if n != 19 {
+	if n != 17 {
 		t.Fatalf("%d cards in lines", n)
 	}
 }
@@ -180,21 +169,21 @@ func TestMoveInLines(t *testing.T) {
 	tb := newTable()
 	s := tb.P[0]
 	moved := s.Lines[0][2]
-	if err := tb.MoveInLines(0, 0, 2, 1); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 5, 4}) || s.Lines[1][5] != moved {
+	if err := tb.MoveInLines(0, 0, 2, 1); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 5, 2}) || s.Lines[1][5] != moved {
 		t.Fatalf("move: %v, lines %v", err, lens(s.Lines))
 	}
-	if err := tb.MoveInLines(0, 2, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 4, 4, 1}) {
+	if err := tb.MoveInLines(0, 2, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 4, 2, 1}) {
 		t.Fatalf("new line: %v, lines %v", err, lens(s.Lines))
 	}
 	last := s.Lines[4][0]
-	if err := tb.MoveInLines(0, 4, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{5, 6, 4, 4}) || s.Lines[0][4] != last {
+	if err := tb.MoveInLines(0, 4, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{5, 6, 4, 2}) || s.Lines[0][4] != last {
 		t.Fatalf("emptying a line removes it: %v, lines %v", err, lens(s.Lines))
 	}
 	tb.PickLine(0, 3)
-	if err := tb.MoveInLines(0, 3, 0, 0); err != nil || len(s.Hand) != 3 || len(s.Lines[0]) != 6 {
+	if err := tb.MoveInLines(0, 3, 0, 0); err != nil || len(s.Hand) != 1 || len(s.Lines[0]) != 6 {
 		t.Fatalf("from the hand: %v, hand %d", err, len(s.Hand))
 	}
-	if err := tb.MoveInLines(0, 0, 0, 3); err != nil || len(s.Hand) != 4 || s.Active != 3 {
+	if err := tb.MoveInLines(0, 0, 0, 3); err != nil || len(s.Hand) != 2 || s.Active != 3 {
 		t.Fatalf("to the hand: %v, hand %d", err, len(s.Hand))
 	}
 	if err := tb.MoveInLines(0, 0, 9, 1); err == nil {
@@ -202,22 +191,34 @@ func TestMoveInLines(t *testing.T) {
 	}
 }
 
-func TestSummonAddsTokens(t *testing.T) {
+func TestSummonTokens(t *testing.T) {
 	tb := newTable()
+	s := tb.P[0]
 	tb.Put(Spot{0, Hand, 0}, Make(Soldier))
 	if err := tb.Move(Spot{0, Hand, 0}, Spot{0, Units, 0}); err != nil {
 		t.Fatal(err)
 	}
+	if s.Tokens != StartTokens-5 || s.MaxTokens != StartTokens+1 {
+		t.Fatalf("after a Soldier: %d/%d", s.Tokens, s.MaxTokens)
+	}
 	k := Make(Knight)
-	k.Tokens = 3
-	tb.Put(Spot{0, Units, 1}, k) // straight from the card list
-	if got := tb.P[0].Tokens; got != StartTokens+Soldier.Tokens+3 {
-		t.Fatalf("tokens %d, want %d", got, StartTokens+Soldier.Tokens+3)
+	k.MaxTokens, k.TokenCost = 3, 2
+	tb.Put(Spot{0, Units, 1}, k) // straight from the card list, with edited numbers
+	if s.Tokens != StartTokens-7 || s.MaxTokens != StartTokens+4 {
+		t.Fatalf("after the Knight: %d/%d", s.Tokens, s.MaxTokens)
 	}
 	tb.Move(Spot{0, Units, 0}, Spot{0, Units, 4}) // shuffling units around isn't a summon
 	tb.Put(Spot{0, Spells, 0}, Make(Sharpen))     // not a unit
-	if got := tb.P[0].Tokens; got != StartTokens+Soldier.Tokens+3 || tb.P[1].Tokens != StartTokens {
-		t.Fatalf("tokens %d / %d", got, tb.P[1].Tokens)
+	if s.Tokens != StartTokens-7 || s.MaxTokens != StartTokens+4 || tb.P[1].Tokens != StartTokens {
+		t.Fatalf("tokens %d/%d, Player 2 %d", s.Tokens, s.MaxTokens, tb.P[1].Tokens)
+	}
+	tb.Put(Spot{0, Units, 2}, Make(Soldier)) // 3 tokens left: can't go below 0
+	if s.Tokens != 0 {
+		t.Fatalf("tokens %d", s.Tokens)
+	}
+	s.Refill()
+	if s.Tokens != StartTokens+5 {
+		t.Fatalf("after refill: %d", s.Tokens)
 	}
 }
 
@@ -244,7 +245,7 @@ func TestRedeal(t *testing.T) {
 	tb.Remove(Spot{0, Hand, 0})
 	tb.MoveInLines(0, 0, 0, 4)
 	tb.Redeal(0, rand.New(rand.NewPCG(3, 4)))
-	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 3}) || s.Active != -1 || len(s.Hand) != 0 {
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 1}) || s.Active != -1 || len(s.Hand) != 0 {
 		t.Fatalf("redeal: lines %v, active %d, hand %d", got, s.Active, len(s.Hand))
 	}
 }
