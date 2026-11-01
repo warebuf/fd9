@@ -264,10 +264,10 @@ func (g *Game) makeButtons() {
 	for p := range 2 {
 		s := g.t.P[p]
 		y := rowY(p, table.Buildings)
-		btn("Consume", rect{sideX + 90, y + 24, 70, 22}, func() {
+		btn("−", rect{sideX + 90, y + 24, 26, 22}, func() {
 			g.edit(func() error { s.Consume(step()); return nil })
 		})
-		btn("+", rect{sideX + 164, y + 24, 26, 22}, func() {
+		btn("+", rect{sideX + 120, y + 24, 26, 22}, func() {
 			g.edit(func() error { s.Tokens += step(); return nil })
 		})
 		btn("Act", rect{sideX + 90, y + 50, 70, 22}, func() { g.edit(s.Act) })
@@ -595,7 +595,7 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 	y = rowY(p, table.Buildings)
 	drawText(screen, fmt.Sprintf("Tokens (%d occupied)", s.Occupied), faceSmall, sideX, y+4, colDim)
 	drawText(screen, fmt.Sprintf("tokens %d", s.Tokens), faceMid, sideX, y+26, colText)
-	drawText(screen, fmt.Sprintf("acts %d/%d", s.Actions(), s.MaxActions()), faceMid, sideX, y+52, colText)
+	drawText(screen, fmt.Sprintf("actions %d/%d", s.Actions(), s.MaxActions()), faceMid, sideX, y+52, colText)
 	y = rowY(p, table.Spells)
 	drawText(screen, "Lines", faceMid, sideX, y+6, colText)
 	if more := len(s.Lines) - boardLines; more > 0 {
