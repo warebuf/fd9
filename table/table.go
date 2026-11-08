@@ -47,6 +47,7 @@ type Card struct {
 	// When a unit is summoned, its owner's max tokens go up by MaxTokens. Playing a card costs
 	// Cost*TokensPerCost tokens, which you take off by hand.
 	MaxTokens int
+	Limit     int    // most copies a deck may have; 0 is no limit
 	Text      string // what the card does; empty for vanilla cards
 }
 
@@ -331,8 +332,9 @@ func (t *Table) Put(s Spot, c *Card) error {
 	return nil
 }
 
-// summoned adds c's tokens to p's total when c lands in a unit slot at s, and gives each of p's
-// Outposts a charge if c is an archetype II unit.
+// summoned runs what happens when c lands in a unit slot at s: p's max tokens go up by c's, an
+// archetype II unit gives each of p's Outposts a charge, and a Squire draws an Outpost from p's
+// lines if p has none on the field.
 func (t *Table) summoned(s Spot, c *Card) {
 	if s.Row != Units || c.Kind != Unit {
 		return
@@ -342,9 +344,32 @@ func (t *Table) summoned(s Spot, c *Card) {
 	if c.Archetype != ArchetypeII {
 		return
 	}
-	for _, b := range side.Field[Buildings-1] {
-		if b != nil && b.Name == Outpost.Name {
-			b.Charges++
+	outposts := 0
+	for _, row := range side.Field {
+		for _, b := range row {
+			if b != nil && b.Name == Outpost.Name {
+				b.Charges++
+				outposts++
+			}
+		}
+	}
+	if c.Name == Squire.Name && outposts == 0 {
+		side.draw(Outpost.Name)
+	}
+}
+
+// draw moves the first card called name from s's lines (not the one in hand) to the end of the
+// hand, if there is one. A line left empty is removed.
+func (s *Side) draw(name string) {
+	for i, l := range s.Lines {
+		if i == s.Active {
+			continue
+		}
+		if j := slices.IndexFunc(l, func(c *Card) bool { return c.Name == name }); j >= 0 {
+			s.Hand = append(s.Hand, l[j])
+			s.Lines[i] = slices.Delete(l, j, j+1)
+			s.dropLine(i)
+			return
 		}
 	}
 }

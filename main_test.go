@@ -78,6 +78,11 @@ func TestDeckBuilder(t *testing.T) {
 	if g.draft["Sharpen"] != 2 {
 		t.Fatalf("Sharpen %d", g.draft["Sharpen"])
 	}
+	clickTile(t, g, "Outpost", 3, false) // 1 per deck
+	if g.draft["Outpost"] != 1 {
+		t.Fatalf("Outpost %d", g.draft["Outpost"])
+	}
+	clickTile(t, g, "Outpost", 1, true)
 	g.deckName = "Rush"
 	press(t, g, "Save", 0)
 	if got := g.decks["Rush"]; len(got) != 5 || got[0] != "Knight" {

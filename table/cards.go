@@ -37,13 +37,13 @@ var (
 	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Once per game: consume 3 max tokens, and this unit gains +9 ATK and +9 HP for good."}
 	Recruit      = &Card{Name: "Recruit", Kind: Unit, Archetype: ArchetypeI, ATK: 0, HP: 1}
 	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Archetype: ArchetypeI, Cost: 3, MaxTokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
-	Squire       = &Card{Name: "Squire", Kind: Unit, Archetype: ArchetypeII, Cost: 1, ATK: 3, HP: 3}
+	Squire       = &Card{Name: "Squire", Kind: Unit, Archetype: ArchetypeII, Cost: 1, ATK: 3, HP: 3, Text: "When summoned: if you have no Outpost on your field, draw an Outpost from your lines."}
 
 	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose."}
 	Barracks     = &Card{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 2 ATK."}
 	Watchtower   = &Card{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 3 HP."}
 	Shrine       = &Card{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Text: "At the start of your turn, repair your Headquarters by 3."}
-	Outpost      = &Card{Name: "Outpost", Kind: Building, Archetype: ArchetypeII, Cost: 1, HP: 10, Text: "Gains a charge whenever you summon an archetype II unit."}
+	Outpost      = &Card{Name: "Outpost", Kind: Building, Archetype: ArchetypeII, HP: 10, Limit: 1, Text: "1 per deck. Gains a charge whenever you summon an archetype II unit. Return this card to your deck: draw 1 card."}
 
 	SecondWind = &Card{Name: "Second Wind", Kind: Spell, Text: "Repair your Headquarters by 10."}
 	Fireball   = &Card{Name: "Fireball", Kind: Spell, Text: "Deal 8 damage to your opponent's Headquarters."}

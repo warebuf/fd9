@@ -206,7 +206,7 @@ func (g *Game) tileClick(x, y int, right bool) {
 		if g.draft[c.Name] > 0 {
 			g.draft[c.Name]--
 		}
-	default:
+	case c.Limit == 0 || g.draft[c.Name] < c.Limit:
 		g.draft[c.Name]++
 	}
 }
@@ -315,7 +315,11 @@ func (g *Game) drawDecks(screen *ebiten.Image) {
 				drawText(screen, line, faceSmall, panelX, 62+float32(i)*16, colText)
 			}
 		}
-		drawText(screen, fmt.Sprintf("In the deck: %d", g.draft[c.Name]), faceMid, panelX, 146, colText)
+		in := fmt.Sprintf("In the deck: %d", g.draft[c.Name])
+		if c.Limit > 0 {
+			in += fmt.Sprintf(" (max %d)", c.Limit)
+		}
+		drawText(screen, in, faceMid, panelX, 146, colText)
 	} else {
 		drawText(screen, "Deck editor", faceBig, panelX, 12, colText)
 		for i, line := range wrap("Hover a card to read it. Name the deck and Save; Load gives a saved deck to the player picked below.", faceSmall, panelW) {

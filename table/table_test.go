@@ -284,3 +284,40 @@ func TestOutpostCharges(t *testing.T) {
 		t.Fatalf("charges %d after a second Squire", o.Charges)
 	}
 }
+
+func TestSquireDrawsOutpost(t *testing.T) {
+	tb := newTable()
+	s := tb.P[0]
+	tb.Put(Spot{0, Units, 0}, Make(Squire))
+	if len(s.Hand) != 1 || s.Hand[0].Name != "Outpost" || s.Active != -1 {
+		t.Fatalf("hand %v", s.Hand)
+	}
+	for _, l := range s.Lines {
+		for _, c := range l {
+			if c.Name == "Outpost" {
+				t.Fatal("the Outpost is still in a line")
+			}
+		}
+	}
+	tb.Put(Spot{0, Units, 1}, Make(Squire)) // no Outpost left in the lines
+	if len(s.Hand) != 1 {
+		t.Fatalf("hand %d", len(s.Hand))
+	}
+
+	tb = newTable()
+	s = tb.P[0]
+	tb.Put(Spot{0, Buildings, 0}, Make(Outpost))
+	tb.Put(Spot{0, Units, 0}, Make(Squire)) // already has one
+	if len(s.Hand) != 0 {
+		t.Fatalf("drew with an Outpost out: hand %d", len(s.Hand))
+	}
+
+	tb = newTable()
+	s = tb.P[0]
+	tb.SetLines(0, [][]string{{"Soldier"}, {"Outpost"}, {"Knight"}})
+	tb.PickLine(0, 0)
+	tb.Put(Spot{0, Units, 0}, Make(Squire))
+	if len(s.Hand) != 2 || s.Hand[1].Name != "Outpost" || !slices.Equal(lens(s.Lines), []int{0, 1}) || s.Active != 0 {
+		t.Fatalf("hand %d, lines %v, active %d", len(s.Hand), lens(s.Lines), s.Active)
+	}
+}
