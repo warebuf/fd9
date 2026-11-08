@@ -123,8 +123,17 @@ type Game struct {
 	saves    map[string][][]string
 	saveName string
 	typing   bool
-	msg      string
-	buttons  []button
+	// the deck builder, in the panel: open or not, who Load gives a deck to, the draft (count by
+	// card name), its name field, saved decks by name, and the deck a Del click is waiting on
+	editDecks bool
+	deckP     int
+	draft     map[string]int
+	deckName  string
+	decks     map[string][]string
+	delDeck   string
+	deckShow  string // the deck editor's archetype filter; "" shows every card
+	msg       string
+	buttons   []button
 }
 
 // edit runs f, saving the table first so it can be undone.
@@ -261,8 +270,11 @@ func (g *Game) makeButtons() {
 		}
 	}
 
-	// tokens, beside each side's building row
+	// tokens, beside each side's building row (the deck editor covers the board)
 	for p := range 2 {
+		if g.editDecks {
+			break
+		}
 		s := g.t.P[p]
 		y := rowY(p, table.Buildings)
 		btn("−", rect{sideX + 90, y + 24, 26, 22}, func() {
@@ -387,14 +399,28 @@ func (g *Game) makeButtons() {
 			btn("Load", rect{panelX + panelW - 80, y, 80, 24}, func() { g.loadLines(name) })
 			y += 28
 		}
+	case g.editDecks:
+		g.deckButtons(btn, hiBtn)
 	}
+	half := float32(panelW-6) / 2
 	linesLabel := "Edit lines"
 	if g.editLines {
 		linesLabel = "Close lines"
 	}
-	btn(linesLabel, rect{panelX, screenH - 168, panelW, 30}, func() {
-		g.editLines, g.lineSel = !g.editLines, nil
-		g.sel, g.adding = nil, nil
+	btn(linesLabel, rect{panelX, screenH - 168, half, 30}, func() {
+		g.editLines, g.editDecks, g.lineSel = !g.editLines, false, nil
+		g.sel, g.adding, g.typing = nil, nil, false
+	})
+	decksLabel := "Decks"
+	if g.editDecks {
+		decksLabel = "Close decks"
+	}
+	btn(decksLabel, rect{panelX + half + 6, screenH - 168, half, 30}, func() {
+		g.editDecks, g.editLines, g.lineSel, g.delDeck = !g.editDecks, false, nil, ""
+		g.sel, g.adding, g.typing = nil, nil, false
+		if g.draft == nil {
+			g.draft = map[string]int{}
+		}
 	})
 	btn("Switch first attacker  [B]", rect{panelX, screenH - 124, panelW, 30}, g.switchFirstAttacker)
 	btn("Undo  [Ctrl+Z]", rect{panelX, screenH - 80, panelW, 30}, g.undo)
@@ -506,18 +532,25 @@ func (g *Game) click(card, empty *table.Spot) {
 func (g *Game) Update() error {
 	mx, my := ebiten.CursorPosition()
 	card, empty := g.hit(mx, my)
+	if g.editDecks {
+		card, empty = nil, nil // the deck editor covers the board
+	}
 	g.hover = card
 	g.makeButtons()
 	ctrl := ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
-	if g.typing && !g.editLines {
+	if g.typing && !g.editLines && !g.editDecks {
 		g.typing = false
 	}
 	switch {
 	case g.typing && inpututil.IsKeyJustPressed(ebiten.KeyEscape):
 		g.typing = false
 	case g.typing && (inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)):
-		g.saveLines()
+		if g.editDecks {
+			g.saveDeck()
+		} else {
+			g.saveLines()
+		}
 	case g.typing && !click:
 		g.typeName(inpututil.IsKeyJustPressed(ebiten.KeyBackspace))
 	case ctrl && inpututil.IsKeyJustPressed(ebiten.KeyZ):
@@ -529,14 +562,16 @@ func (g *Game) Update() error {
 		case g.lineSel != nil:
 			g.lineSel = nil
 		default:
-			g.editLines = false
+			g.editLines, g.editDecks = false, false
 		}
 	case (inpututil.IsKeyJustPressed(ebiten.KeyDelete) || inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) && g.sel != nil:
 		s := *g.sel
 		g.edit(func() error { g.t.Remove(s); return nil })
 		g.sel = nil
-	case inpututil.IsKeyJustPressed(ebiten.KeyB):
+	case inpututil.IsKeyJustPressed(ebiten.KeyB) && !g.editDecks:
 		g.switchFirstAttacker()
+	case g.editDecks && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight):
+		g.tileClick(mx, my, true)
 	case click:
 		g.typing = false
 		for _, b := range g.buttons {
@@ -545,6 +580,10 @@ func (g *Game) Update() error {
 				g.makeButtons()
 				return nil
 			}
+		}
+		if g.editDecks {
+			g.tileClick(mx, my, false)
+			return nil
 		}
 		if firstAttackerRect(g.t.FirstAttacker).has(mx, my) {
 			g.switchFirstAttacker()
@@ -558,6 +597,11 @@ func (g *Game) Update() error {
 
 func (g *Game) Draw(screen *ebiten.Image) {
 	screen.Fill(colBG)
+	if g.editDecks {
+		g.drawDeckEditor(screen)
+		g.drawPanel(screen)
+		return
+	}
 	for p := range 2 {
 		for r := table.Hand; r <= table.Units; r++ {
 			y := rowY(p, r)
@@ -615,7 +659,25 @@ func (g *Game) drawSide(screen *ebiten.Image, p int) {
 
 func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 	r := g.cardRect(s)
-	c := g.t.At(s)
+	drawFace(screen, g.t.At(s), r)
+	switch {
+	case g.sel != nil && *g.sel == s:
+		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 3, colSelect, false)
+	case g.hover != nil && *g.hover == s:
+		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 2, colText, false)
+	}
+}
+
+// archLabel names c's archetype for display: "Archetype I", or Neutral.
+func archLabel(c *table.Card) string {
+	if c.Archetype == "" {
+		return table.Neutral
+	}
+	return "Archetype " + c.Archetype
+}
+
+// drawFace draws card c filling r: name, charges and max tokens, cost, and ATK/HP or kind.
+func drawFace(screen *ebiten.Image, c *table.Card, r rect) {
 	vector.FillRect(screen, r.x, r.y, r.w, r.h, kindColors[c.Kind], false)
 	for i, line := range wrap(c.Name, faceSmall, float64(r.w-8)) {
 		if i < 3 {
@@ -633,6 +695,9 @@ func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 	if c.Name != table.Headquarters.Name {
 		drawText(screen, fmt.Sprintf("Cost %d", c.Cost), faceTiny, r.x+4, r.y+r.h-30, colInk)
 	}
+	if r.h >= 100 { // big enough for the archetype too: the deck editor's tiles
+		drawText(screen, archLabel(c), faceTiny, r.x+4, r.y+r.h-58, colInk)
+	}
 	switch c.Kind {
 	case table.Unit:
 		drawText(screen, fmt.Sprintf("%d/%d", c.ATK, c.HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
@@ -640,12 +705,6 @@ func (g *Game) drawCard(screen *ebiten.Image, s table.Spot) {
 		drawText(screen, fmt.Sprintf("HP %d", c.HP), faceTiny, r.x+4, r.y+r.h-16, colInk)
 	default:
 		drawText(screen, strings.ToUpper(c.Kind.String()), faceTiny, r.x+4, r.y+r.h-16, colInk)
-	}
-	switch {
-	case g.sel != nil && *g.sel == s:
-		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 3, colSelect, false)
-	case g.hover != nil && *g.hover == s:
-		vector.StrokeRect(screen, r.x-1, r.y-1, r.w+2, r.h+2, 2, colText, false)
 	}
 }
 
@@ -657,7 +716,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 	case g.adding != nil:
 		a := g.adding
 		drawText(screen, fmt.Sprintf("Add to Player %d's %s", a.Player+1, a.Row), faceMid, panelX, 12, colText)
-	case g.sel != nil || (g.hover != nil && !g.editLines):
+	case g.sel != nil || (g.hover != nil && !g.editLines && !g.editDecks):
 		s := g.sel
 		if s == nil {
 			s = g.hover
@@ -668,9 +727,7 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		if c.Name != table.Headquarters.Name {
 			info += fmt.Sprintf(" · Cost %d (%d tokens)", c.Cost, c.Cost*table.TokensPerCost)
 		}
-		if c.Type != "" {
-			info += " · " + c.Type
-		}
+		info += " · " + archLabel(c)
 		drawText(screen, info, faceSmall, panelX, 42, colDim)
 		y := float32(62)
 		for _, line := range wrap(c.Text, faceSmall, panelW) {
@@ -714,6 +771,8 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 			drawText(screen, name, faceMid, panelX, y+3, colText)
 			y += 28
 		}
+	case g.editDecks:
+		g.drawDecks(screen)
 	case hoverLine:
 		p, i := hp, hi
 		drawText(screen, fmt.Sprintf("Player %d · Line %d", p+1, i+1), faceBig, panelX, 12, colText)
@@ -745,6 +804,9 @@ func (g *Game) drawPanel(screen *ebiten.Image) {
 		}
 		tw := float32(text.Advance(b.label, faceMid))
 		drawText(screen, b.label, faceMid, b.r.x+max(6, (b.r.w-tw)/2), b.r.y+(b.r.h-16)/2, colText)
+	}
+	if g.editDecks && g.sel == nil && g.adding == nil {
+		g.drawDeckField(screen)
 	}
 	if g.editLines && g.sel == nil && g.adding == nil {
 		f, _ := g.savesLayout()
@@ -785,7 +847,11 @@ func main() {
 	if err != nil {
 		log.Printf("saved lines: %v", err)
 	}
-	if err := ebiten.RunGame(&Game{t: table.New(rng), rng: rng, saves: saves}); err != nil {
+	decks, err := readDecks()
+	if err != nil {
+		log.Printf("saved decks: %v", err)
+	}
+	if err := ebiten.RunGame(&Game{t: table.New(rng), rng: rng, saves: saves, decks: decks}); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -37,13 +37,13 @@ func (k Kind) String() string { return [...]string{"Unit", "Building", "Spell", 
 
 // Card is one card on the table. Every number is yours to edit.
 type Card struct {
-	Name    string
-	Kind    Kind
-	Type    string // e.g. "Lightning"; units only
-	Cost    int
-	ATK     int
-	HP      int
-	Charges int
+	Name      string
+	Kind      Kind
+	Archetype string // e.g. ArchetypeI; empty is Neutral
+	Cost      int
+	ATK       int
+	HP        int
+	Charges   int
 	// When a unit is summoned, its owner's max tokens go up by MaxTokens. Playing a card costs
 	// Cost*TokensPerCost tokens, which you take off by hand.
 	MaxTokens int
@@ -237,6 +237,22 @@ func (t *Table) SetLines(p int, names [][]string) error {
 	}
 	s := t.P[p]
 	s.Lines, s.Hand, s.Active = lines, nil, -1
+	return nil
+}
+
+// SetDeck gives p a new deck of fresh cards by name, shuffled and dealt into lines, and empties
+// their hand.
+func (t *Table) SetDeck(p int, names []string, rng *rand.Rand) error {
+	var cards []*Card
+	for _, n := range names {
+		tmpl := ByName(n)
+		if tmpl == nil {
+			return fmt.Errorf("no card called %q", n)
+		}
+		cards = append(cards, Make(tmpl))
+	}
+	s := t.P[p]
+	s.Lines, s.Hand, s.Active = deal(cards, rng), nil, -1
 	return nil
 }
 
