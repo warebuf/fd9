@@ -331,12 +331,22 @@ func (t *Table) Put(s Spot, c *Card) error {
 	return nil
 }
 
-// summoned adds c's tokens to p's total when c lands in a unit slot at s.
+// summoned adds c's tokens to p's total when c lands in a unit slot at s, and gives each of p's
+// Outposts a charge if c is an archetype II unit.
 func (t *Table) summoned(s Spot, c *Card) {
 	if s.Row != Units || c.Kind != Unit {
 		return
 	}
-	t.P[s.Player].MaxTokens += c.MaxTokens
+	side := t.P[s.Player]
+	side.MaxTokens += c.MaxTokens
+	if c.Archetype != ArchetypeII {
+		return
+	}
+	for _, b := range side.Field[Buildings-1] {
+		if b != nil && b.Name == Outpost.Name {
+			b.Charges++
+		}
+	}
 }
 
 func (t *Table) place(s Spot, c *Card) error {

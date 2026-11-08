@@ -89,7 +89,7 @@ func lens(ls [][]*Card) []int {
 func TestLines(t *testing.T) {
 	tb := newTable()
 	s := tb.P[0]
-	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 2}) || s.Active != -1 {
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 4}) || s.Active != -1 {
 		t.Fatalf("starting lines %v, active %d", got, s.Active)
 	}
 	line1, line2 := slices.Clone(s.Lines[1]), slices.Clone(s.Lines[2])
@@ -107,7 +107,7 @@ func TestLines(t *testing.T) {
 	if err := tb.PickLine(0, 4); err == nil {
 		t.Fatal("picked a line that isn't there")
 	}
-	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{5, 4, 0, 2, 1}) || s.Lines[4][0] != line2[0] {
+	if err := tb.ToLine(Spot{0, Hand, 0}, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{5, 4, 0, 4, 1}) || s.Lines[4][0] != line2[0] {
 		t.Fatalf("to a new line: %v, lines %v", err, lens(s.Lines))
 	}
 	if err := tb.ToLine(Spot{0, Units, 0}, 0, 2); err != nil || len(s.Hand) != 5 || s.Hand[4] != line1[0] {
@@ -142,7 +142,7 @@ func TestNewShuffles(t *testing.T) {
 	for _, l := range a.LineNames(0) {
 		n += len(l)
 	}
-	if n != 17 {
+	if n != 19 {
 		t.Fatalf("%d cards in lines", n)
 	}
 }
@@ -169,21 +169,21 @@ func TestMoveInLines(t *testing.T) {
 	tb := newTable()
 	s := tb.P[0]
 	moved := s.Lines[0][2]
-	if err := tb.MoveInLines(0, 0, 2, 1); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 5, 2}) || s.Lines[1][5] != moved {
+	if err := tb.MoveInLines(0, 0, 2, 1); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 5, 4}) || s.Lines[1][5] != moved {
 		t.Fatalf("move: %v, lines %v", err, lens(s.Lines))
 	}
-	if err := tb.MoveInLines(0, 2, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 4, 2, 1}) {
+	if err := tb.MoveInLines(0, 2, 0, 4); err != nil || !slices.Equal(lens(s.Lines), []int{4, 6, 4, 4, 1}) {
 		t.Fatalf("new line: %v, lines %v", err, lens(s.Lines))
 	}
 	last := s.Lines[4][0]
-	if err := tb.MoveInLines(0, 4, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{5, 6, 4, 2}) || s.Lines[0][4] != last {
+	if err := tb.MoveInLines(0, 4, 0, 0); err != nil || !slices.Equal(lens(s.Lines), []int{5, 6, 4, 4}) || s.Lines[0][4] != last {
 		t.Fatalf("emptying a line removes it: %v, lines %v", err, lens(s.Lines))
 	}
 	tb.PickLine(0, 3)
-	if err := tb.MoveInLines(0, 3, 0, 0); err != nil || len(s.Hand) != 1 || len(s.Lines[0]) != 6 {
+	if err := tb.MoveInLines(0, 3, 0, 0); err != nil || len(s.Hand) != 3 || len(s.Lines[0]) != 6 {
 		t.Fatalf("from the hand: %v, hand %d", err, len(s.Hand))
 	}
-	if err := tb.MoveInLines(0, 0, 0, 3); err != nil || len(s.Hand) != 2 || s.Active != 3 {
+	if err := tb.MoveInLines(0, 0, 0, 3); err != nil || len(s.Hand) != 4 || s.Active != 3 {
 		t.Fatalf("to the hand: %v, hand %d", err, len(s.Hand))
 	}
 	if err := tb.MoveInLines(0, 0, 9, 1); err == nil {
@@ -242,7 +242,7 @@ func TestRedeal(t *testing.T) {
 	tb.Remove(Spot{0, Hand, 0})
 	tb.MoveInLines(0, 0, 0, 4)
 	tb.Redeal(0, rand.New(rand.NewPCG(3, 4)))
-	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 1}) || s.Active != -1 || len(s.Hand) != 0 {
+	if got := lens(s.Lines); !slices.Equal(got, []int{5, 5, 5, 3}) || s.Active != -1 || len(s.Hand) != 0 {
 		t.Fatalf("redeal: lines %v, active %d, hand %d", got, s.Active, len(s.Hand))
 	}
 }
@@ -264,5 +264,23 @@ func TestSetDeck(t *testing.T) {
 	}
 	if len(tb.P[1].Lines) != 4 {
 		t.Fatal("touched the other player")
+	}
+}
+
+func TestOutpostCharges(t *testing.T) {
+	tb := newTable()
+	o, theirs := Make(Outpost), Make(Outpost)
+	tb.Put(Spot{0, Buildings, 0}, o)
+	tb.Put(Spot{1, Buildings, 0}, theirs)
+	tb.Put(Spot{0, Units, 0}, Make(Squire))
+	tb.Put(Spot{0, Units, 1}, Make(Soldier)) // archetype I
+	tb.Put(Spot{0, Hand, 0}, Make(Squire))   // not a summon
+	tb.Move(Spot{0, Units, 0}, Spot{0, Units, 4})
+	if o.Charges != 1 || theirs.Charges != 0 {
+		t.Fatalf("charges %d, opponent's %d", o.Charges, theirs.Charges)
+	}
+	tb.Move(Spot{0, Hand, len(tb.P[0].Hand) - 1}, Spot{0, Units, 2})
+	if o.Charges != 2 {
+		t.Fatalf("charges %d after a second Squire", o.Charges)
 	}
 }

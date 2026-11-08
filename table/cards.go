@@ -29,26 +29,21 @@ func Make(tmpl *Card) *Card {
 }
 
 var (
-	Soldier       = &Card{Name: "Soldier", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 5, HP: 5}
-	Knight        = &Card{Name: "Knight", Kind: Unit, Archetype: ArchetypeI, Cost: 2, MaxTokens: 1, ATK: 10, HP: 10}
-	Shieldbearer  = &Card{Name: "Shieldbearer", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 0, HP: 10}
-	Sentinel      = &Card{Name: "Sentinel", Kind: Unit, Archetype: ArchetypeI, Cost: 2, MaxTokens: 1, ATK: 5, HP: 15}
-	Wilfork       = &Card{Name: "Wilfork", Kind: Unit, Archetype: ArchetypeI, Cost: 2, MaxTokens: 1, ATK: 0, HP: 20}
-	Sparkling     = &Card{Name: "Sparkling", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Once per game: consume 3 max tokens, and this unit gains +9 ATK and +9 HP for good."}
-	Recruit       = &Card{Name: "Recruit", Kind: Unit, Archetype: ArchetypeI, ATK: 0, HP: 1}
-	Scout         = &Card{Name: "Scout", Kind: Unit, Archetype: ArchetypeII, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "When summoned: draw a card."}
-	Quartermaster = &Card{Name: "Quartermaster", Kind: Unit, Archetype: ArchetypeII, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "When summoned: gain 3 tokens."}
-	Raider        = &Card{Name: "Raider", Kind: Unit, Archetype: ArchetypeII, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Can attack the Headquarters even while your opponent has units."}
-	Medic         = &Card{Name: "Medic", Kind: Unit, Archetype: ArchetypeII, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "At the start of your turn, repair one of your units or buildings by 3."}
-	Survivor      = &Card{Name: "Survivor", Kind: Unit, Archetype: ArchetypeII, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "When destroyed: return it to your hand."}
-	Conduit       = &Card{Name: "Conduit", Kind: Unit, Archetype: ArchetypeII, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Spend a charge from one of your buildings: this unit gains +3 ATK and +3 HP until end of turn."}
-	Stormwarden   = &Card{Name: "Stormwarden", Kind: Unit, Archetype: ArchetypeI, Cost: 3, MaxTokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
+	Soldier      = &Card{Name: "Soldier", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 5, HP: 5}
+	Knight       = &Card{Name: "Knight", Kind: Unit, Archetype: ArchetypeI, Cost: 2, MaxTokens: 1, ATK: 10, HP: 10}
+	Shieldbearer = &Card{Name: "Shieldbearer", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 0, HP: 10}
+	Sentinel     = &Card{Name: "Sentinel", Kind: Unit, Archetype: ArchetypeI, Cost: 2, MaxTokens: 1, ATK: 5, HP: 15}
+	Wilfork      = &Card{Name: "Wilfork", Kind: Unit, Archetype: ArchetypeI, Cost: 2, MaxTokens: 1, ATK: 0, HP: 20}
+	Sparkling    = &Card{Name: "Sparkling", Kind: Unit, Archetype: ArchetypeI, Cost: 1, MaxTokens: 1, ATK: 3, HP: 3, Text: "Once per game: consume 3 max tokens, and this unit gains +9 ATK and +9 HP for good."}
+	Recruit      = &Card{Name: "Recruit", Kind: Unit, Archetype: ArchetypeI, ATK: 0, HP: 1}
+	Stormwarden  = &Card{Name: "Stormwarden", Kind: Unit, Archetype: ArchetypeI, Cost: 3, MaxTokens: 1, ATK: 5, HP: 15, Text: "Consume 1 token: give one of your units +5 HP for good."}
+	Squire       = &Card{Name: "Squire", Kind: Unit, Archetype: ArchetypeII, Cost: 1, ATK: 3, HP: 3}
 
 	Headquarters = &Card{Name: "Headquarters", Kind: Building, HP: StartHQ, Text: "Your base. It takes all damage dealt to you; if it falls, you lose."}
 	Barracks     = &Card{Name: "Barracks", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 2 ATK."}
 	Watchtower   = &Card{Name: "Watchtower", Kind: Building, Cost: 1, HP: 10, Text: "Your units gain 3 HP."}
-	Depot        = &Card{Name: "Depot", Kind: Building, Archetype: ArchetypeII, Cost: 1, HP: 10, Text: "Gains a charge whenever you summon an archetype II unit. Spend a charge: draw a card."}
 	Shrine       = &Card{Name: "Shrine", Kind: Building, Cost: 1, HP: 10, Text: "At the start of your turn, repair your Headquarters by 3."}
+	Outpost      = &Card{Name: "Outpost", Kind: Building, Archetype: ArchetypeII, Cost: 1, HP: 10, Text: "Gains a charge whenever you summon an archetype II unit."}
 
 	SecondWind = &Card{Name: "Second Wind", Kind: Spell, Text: "Repair your Headquarters by 10."}
 	Fireball   = &Card{Name: "Fireball", Kind: Spell, Text: "Deal 8 damage to your opponent's Headquarters."}
@@ -65,11 +60,11 @@ var starter = []struct {
 	c *Card
 	n int
 }{
-	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Wilfork, 1}, {Sparkling, 1},
+	{Soldier, 6}, {Knight, 5}, {Shieldbearer, 1}, {Sentinel, 1}, {Wilfork, 1}, {Sparkling, 1}, {Squire, 1}, {Outpost, 1},
 	{Sharpen, 1}, {Fortify, 1},
 }
 
-// StarterDeck returns a fresh, unshuffled 17-card deck.
+// StarterDeck returns a fresh, unshuffled 19-card deck.
 func StarterDeck() []*Card {
 	var deck []*Card
 	for _, e := range starter {
@@ -93,8 +88,8 @@ func ByName(name string) *Card {
 // Pool lists every template, in the order the card picker shows them.
 var Pool = []*Card{
 	Soldier, Knight, Shieldbearer, Sentinel, Wilfork, Sparkling, Stormwarden, Recruit,
-	Scout, Quartermaster, Raider, Medic, Survivor, Conduit,
-	Headquarters, Barracks, Watchtower, Shrine, Depot,
+	Squire,
+	Headquarters, Barracks, Watchtower, Shrine, Outpost,
 	SecondWind, Fireball, Insight, Sharpen, Fortify,
 	SpikePit, SmokeScreen,
 }
